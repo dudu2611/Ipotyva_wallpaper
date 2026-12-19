@@ -4,6 +4,10 @@ add_library(ipotyva_core STATIC
     core/Identifiers.h
     core/SingleInstance.cpp
     core/SingleInstance.h
+    desktop/DesktopHost.cpp
+    desktop/DesktopHost.h
+    desktop/DesktopTopology.cpp
+    desktop/DesktopTopology.h
     diag/Log.cpp
     diag/Log.h
     sys/Hardening.cpp
@@ -18,7 +22,7 @@ target_include_directories(ipotyva_core PUBLIC
 ipotyva_apply_flags(ipotyva_core)
 
 # Windows SDK only. Nothing else may ever be added here.
-target_link_libraries(ipotyva_core PUBLIC kernel32 user32 ole32)
+target_link_libraries(ipotyva_core PUBLIC kernel32 user32 gdi32 ole32)
 
 configure_file(${PROJECT_SOURCE_DIR}/res/app.manifest.in ${PROJECT_BINARY_DIR}/generated/app.manifest @ONLY)
 

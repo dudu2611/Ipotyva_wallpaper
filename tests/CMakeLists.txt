@@ -1,4 +1,5 @@
 add_executable(ipotyva_tests
+    DesktopTopologyTests.cpp
     TestFramework.h
     TestMain.cpp
     UtilTests.cpp)

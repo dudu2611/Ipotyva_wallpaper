@@ -7,17 +7,136 @@
 // the GNU General Public License as published by the Free Software Foundation, either version 3
 // of the License, or (at your option) any later version. See LICENSE.
 #include "core/App.h"
+#include "core/Identifiers.h"
 #include "core/SingleInstance.h"
+#include "desktop/DesktopTopology.h"
 #include "diag/Log.h"
 #include "sys/Hardening.h"
+#include "util/Text.h"
 
 #include <windows.h>
 #include <objbase.h>
+#include <strsafe.h>
 
-int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)
+#include <string_view>
+
+namespace
+{
+
+bool HasFlag(std::wstring_view cmdLine, std::wstring_view flag) noexcept
+{
+    std::size_t pos = 0;
+    while ((pos = cmdLine.find(flag, pos)) != std::wstring_view::npos)
+    {
+        const bool leftOk = (pos == 0) || (cmdLine[pos - 1] == L' ') || (cmdLine[pos - 1] == L'\t');
+        const std::size_t end = pos + flag.size();
+        const bool rightOk = (end == cmdLine.size()) || (cmdLine[end] == L' ') || (cmdLine[end] == L'\t');
+        if (leftOk && rightOk)
+        {
+            return true;
+        }
+        pos = end;
+    }
+    return false;
+}
+
+void WriteProbeOutput(std::wstring_view text) noexcept
+{
+    HANDLE stdOut = ::GetStdHandle(STD_OUTPUT_HANDLE);
+    bool attachedConsole = false;
+    if (!stdOut || stdOut == INVALID_HANDLE_VALUE)
+    {
+        if (::AttachConsole(ATTACH_PARENT_PROCESS))
+        {
+            attachedConsole = true;
+            stdOut = ::GetStdHandle(STD_OUTPUT_HANDLE);
+        }
+    }
+
+    if (stdOut && stdOut != INVALID_HANDLE_VALUE)
+    {
+        DWORD mode = 0;
+        if (::GetConsoleMode(stdOut, &mode))
+        {
+            DWORD written = 0;
+            (void)::WriteConsoleW(stdOut, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+        }
+        else if (const auto utf8 = ipotyva::util::WideToUtf8(text))
+        {
+            DWORD written = 0;
+            (void)::WriteFile(stdOut, utf8->data(), static_cast<DWORD>(utf8->size()), &written, nullptr);
+        }
+    }
+
+    if (attachedConsole)
+    {
+        ::FreeConsole();
+    }
+}
+
+int RunProbe() noexcept
+{
+    const auto snapshot = ipotyva::desktop::CaptureDesktopSnapshot(/*triggerSplit=*/false);
+    const auto target = ipotyva::desktop::ResolveAttachTarget(snapshot);
+
+    IPO_LOG_INFO(L"Probe: topology=%s Progman=0x%p DefView=0x%p ProgmanWorkerW=0x%p ClassicWorkerW=0x%p",
+                 ipotyva::desktop::TopologyName(target.kind), static_cast<void*>(snapshot.progman),
+                 static_cast<void*>(snapshot.progmanDefView), static_cast<void*>(snapshot.progmanWorkerW),
+                 static_cast<void*>(snapshot.classicWorkerW));
+
+    wchar_t report[1024];
+    if (SUCCEEDED(::StringCchPrintfW(
+            report, ARRAYSIZE(report),
+            L"Topology: %s\n"
+            L"Progman: 0x%p (ex=0x%08llX)\n"
+            L"Progman\\SHELLDLL_DefView: 0x%p (ex=0x%08llX)\n"
+            L"Progman\\WorkerW: 0x%p\n"
+            L"Classic DefViewParent: 0x%p, WorkerW: 0x%p\n"
+            L"Attach target: parent=0x%p insertAfter=0x%p layered=%d\n"
+            L"VirtualScreen: (%ld,%ld) %ldx%ld\n",
+            ipotyva::desktop::TopologyName(target.kind), static_cast<void*>(snapshot.progman),
+            static_cast<unsigned long long>(snapshot.progmanExStyle),
+            static_cast<void*>(snapshot.progmanDefView),
+            static_cast<unsigned long long>(snapshot.progmanDefViewExStyle),
+            static_cast<void*>(snapshot.progmanWorkerW),
+            static_cast<void*>(snapshot.classicDefViewParent),
+            static_cast<void*>(snapshot.classicWorkerW), static_cast<void*>(target.parent),
+            static_cast<void*>(target.insertAfter), target.needsLayeredChild ? 1 : 0,
+            snapshot.virtualScreen.left, snapshot.virtualScreen.top,
+            snapshot.virtualScreen.right - snapshot.virtualScreen.left,
+            snapshot.virtualScreen.bottom - snapshot.virtualScreen.top)))
+    {
+        WriteProbeOutput(report);
+    }
+    return 0;
+}
+
+int SignalQuitExisting() noexcept
+{
+    if (const HWND existing = ::FindWindowW(ipotyva::core::kHostWindowClass, nullptr))
+    {
+        ::PostMessageW(existing, WM_CLOSE, 0, 0);
+        return 0;
+    }
+    return 1;
+}
+
+} // namespace
+
+int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR cmdLine, _In_ int)
 {
     // Must run before anything can load a DLL.
     ipotyva::sys::ApplyProcessHardening();
+
+    const std::wstring_view args = cmdLine ? std::wstring_view(cmdLine) : std::wstring_view{};
+    if (HasFlag(args, L"--quit"))
+    {
+        return SignalQuitExisting();
+    }
+    if (HasFlag(args, L"--probe"))
+    {
+        return RunProbe();
+    }
 
     ipotyva::core::SingleInstance singleInstance;
     if (!singleInstance.Acquire())
