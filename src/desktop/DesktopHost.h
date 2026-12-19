@@ -55,6 +55,8 @@ public:
     [[nodiscard]] TopologyKind ActiveTopology() const noexcept { return target_.kind; }
     [[nodiscard]] bool IsAttached() const noexcept;
     [[nodiscard]] bool IsRealDesktopAttached() const noexcept;
+    [[nodiscard]] bool IsLayeredSurface() const noexcept { return target_.needsLayeredChild; }
+    [[nodiscard]] bool QuerySurfaceSize(UINT& width, UINT& height) const noexcept;
 
 private:
     bool EnsureClassRegistered(HINSTANCE instance) noexcept;
