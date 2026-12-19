@@ -21,9 +21,10 @@ constexpr std::array<UINT, 6> kReattachBackoffMs = {150, 300, 600, 1200, 2500, 5
 
 } // namespace
 
-int App::Run(HINSTANCE instance) noexcept
+int App::Run(HINSTANCE instance, const AppOptions& options) noexcept
 {
     instance_ = instance;
+    options_ = options;
 
     // Broadcast by Explorer every time the taskbar is (re)created, i.e. after explorer.exe restarts.
     msgTaskbarCreated_ = ::RegisterWindowMessageW(L"TaskbarCreated");
@@ -33,8 +34,24 @@ int App::Run(HINSTANCE instance) noexcept
         return 1;
     }
 
-    IPO_LOG_INFO(L"Ipotyva started");
+    const bool hasVideo = !options_.videoPath.empty();
+    desktopHost_.SetExternalRenderer(hasVideo);
+
+    IPO_LOG_INFO(L"Ipotyva started (mode=%s)", hasVideo ? L"video" : L"m1-solid");
     AttachDesktop();
+
+    if (hasVideo)
+    {
+        if (videoRenderer_.Start(desktopHost_.SurfaceHwnd(), desktopHost_.IsLayeredSurface()))
+        {
+            videoRenderer_.SetScaleMode(options_.scaleMode);
+            videoRenderer_.LoadVideo(options_.videoPath);
+        }
+        else
+        {
+            IPO_LOG_ERROR(L"Failed to start VideoRenderer");
+        }
+    }
 
     MSG msg{};
     for (;;)
@@ -47,6 +64,7 @@ int App::Run(HINSTANCE instance) noexcept
         if (result == -1)
         {
             IPO_LOG_ERROR(L"GetMessageW failed (error %lu)", ::GetLastError());
+            videoRenderer_.Stop();
             desktopHost_.Detach();
             return 2;
         }
@@ -54,6 +72,8 @@ int App::Run(HINSTANCE instance) noexcept
         ::DispatchMessageW(&msg);
     }
 
+    // Always release DXGI swap chain BEFORE destroying the desktop surface HWND.
+    videoRenderer_.Stop();
     desktopHost_.Detach();
     IPO_LOG_INFO(L"Ipotyva exiting");
     return static_cast<int>(msg.wParam);
@@ -128,10 +148,18 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
         return 0;
 
     case WM_DISPLAYCHANGE:
+    {
         IPO_LOG_INFO(L"Display configuration changed");
         desktopHost_.UpdateBounds();
+        UINT w = 0;
+        UINT h = 0;
+        if (videoRenderer_.IsRunning() && desktopHost_.QuerySurfaceSize(w, h))
+        {
+            videoRenderer_.NotifyResize(w, h);
+        }
         ScheduleVerify();
         return 0;
+    }
 
     case WM_SETTINGCHANGE:
         // Debounce bursts (theme / wallpaper slideshow / taskbar changes) into one health check.
@@ -158,6 +186,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
         if (wParam)
         {
             IPO_LOG_INFO(L"Session ending; restoring desktop");
+            videoRenderer_.Stop();
             desktopHost_.Detach();
         }
         return 0;
@@ -169,6 +198,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
     case WM_DESTROY:
         ::KillTimer(hwnd, kTimerReattach);
         ::KillTimer(hwnd, kTimerVerify);
+        videoRenderer_.Stop();
         desktopHost_.Detach();
         ::PostQuitMessage(0);
         return 0;
@@ -187,7 +217,14 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
 
 void App::AttachDesktop() noexcept
 {
-    if (desktopHost_.Attach(instance_, hostWindow_.Get(), kMsgDesktopDetached))
+    const HWND previousSurface = desktopHost_.SurfaceHwnd();
+    const bool attached = desktopHost_.Attach(instance_, hostWindow_.Get(), kMsgDesktopDetached);
+    if (desktopHost_.SurfaceHwnd() != previousSurface)
+    {
+        SyncRendererSurface();
+    }
+
+    if (attached)
     {
         reattachAttempt_ = 0;
         if (hostWindow_)
@@ -198,6 +235,14 @@ void App::AttachDesktop() noexcept
     else
     {
         ScheduleReattach(/*resetBackoff=*/false);
+    }
+}
+
+void App::SyncRendererSurface() noexcept
+{
+    if (videoRenderer_.IsRunning())
+    {
+        videoRenderer_.NotifySurfaceChanged(desktopHost_.SurfaceHwnd(), desktopHost_.IsLayeredSurface());
     }
 }
 
@@ -246,7 +291,24 @@ void App::OnVerifyTimer() noexcept
     {
         ::KillTimer(hostWindow_.Get(), kTimerVerify);
     }
-    if (!desktopHost_.VerifyAndRepair(instance_, hostWindow_.Get(), kMsgDesktopDetached))
+
+    const HWND before = desktopHost_.SurfaceHwnd();
+    const bool healthy = desktopHost_.VerifyAndRepair(instance_, hostWindow_.Get(), kMsgDesktopDetached);
+    if (desktopHost_.SurfaceHwnd() != before)
+    {
+        SyncRendererSurface();
+    }
+    else if (videoRenderer_.IsRunning())
+    {
+        UINT w = 0;
+        UINT h = 0;
+        if (desktopHost_.QuerySurfaceSize(w, h))
+        {
+            videoRenderer_.NotifyResize(w, h);
+        }
+    }
+
+    if (!healthy)
     {
         ScheduleReattach(/*resetBackoff=*/false);
     }
@@ -262,6 +324,10 @@ void App::OnExplorerRestarted() noexcept
 void App::OnDesktopDetached() noexcept
 {
     IPO_LOG_WARN(L"Desktop surface detached unexpectedly; scheduling recovery");
+    if (videoRenderer_.IsRunning())
+    {
+        videoRenderer_.NotifySurfaceChanged(nullptr, false);
+    }
     ScheduleReattach(/*resetBackoff=*/true);
 }
 

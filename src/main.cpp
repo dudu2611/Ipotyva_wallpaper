@@ -11,11 +11,14 @@
 #include "core/SingleInstance.h"
 #include "desktop/DesktopTopology.h"
 #include "diag/Log.h"
+#include "render/ScaleLayout.h"
 #include "sys/Hardening.h"
 #include "util/Text.h"
+#include "util/UniqueHandle.h"
 
 #include <windows.h>
 #include <objbase.h>
+#include <shellapi.h>
 #include <strsafe.h>
 
 #include <string_view>
@@ -23,21 +26,60 @@
 namespace
 {
 
-bool HasFlag(std::wstring_view cmdLine, std::wstring_view flag) noexcept
+struct LocalAllocTraits
 {
-    std::size_t pos = 0;
-    while ((pos = cmdLine.find(flag, pos)) != std::wstring_view::npos)
+    using Type = LPWSTR*;
+    static Type Invalid() noexcept { return nullptr; }
+    static void Close(_In_ Type ptr) noexcept { ::LocalFree(static_cast<HLOCAL>(ptr)); }
+};
+
+using UniqueArgv = ipotyva::util::UniqueResource<LocalAllocTraits>;
+
+struct ParsedCli
+{
+    bool quit = false;
+    bool probe = false;
+    ipotyva::core::AppOptions appOptions{};
+};
+
+ParsedCli ParseCommandLine() noexcept
+{
+    ParsedCli cli{};
+    int argc = 0;
+    UniqueArgv argv{::CommandLineToArgvW(::GetCommandLineW(), &argc)};
+    if (!argv || argc <= 1)
     {
-        const bool leftOk = (pos == 0) || (cmdLine[pos - 1] == L' ') || (cmdLine[pos - 1] == L'\t');
-        const std::size_t end = pos + flag.size();
-        const bool rightOk = (end == cmdLine.size()) || (cmdLine[end] == L' ') || (cmdLine[end] == L'\t');
-        if (leftOk && rightOk)
-        {
-            return true;
-        }
-        pos = end;
+        return cli;
     }
-    return false;
+
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::wstring_view arg = argv.Get()[i];
+        if (arg == L"--quit")
+        {
+            cli.quit = true;
+        }
+        else if (arg == L"--probe")
+        {
+            cli.probe = true;
+        }
+        else if (arg == L"--video" && (i + 1) < argc)
+        {
+            cli.appOptions.videoPath = argv.Get()[++i];
+        }
+        else if (arg == L"--scale" && (i + 1) < argc)
+        {
+            if (const auto parsed = ipotyva::render::ParseScaleMode(argv.Get()[++i]))
+            {
+                cli.appOptions.scaleMode = *parsed;
+            }
+            else
+            {
+                IPO_LOG_WARN(L"Ignoring unknown --scale value (expected fill|fit|stretch|center)");
+            }
+        }
+    }
+    return cli;
 }
 
 void WriteProbeOutput(std::wstring_view text) noexcept
@@ -123,17 +165,17 @@ int SignalQuitExisting() noexcept
 
 } // namespace
 
-int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR cmdLine, _In_ int)
+int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)
 {
     // Must run before anything can load a DLL.
     ipotyva::sys::ApplyProcessHardening();
 
-    const std::wstring_view args = cmdLine ? std::wstring_view(cmdLine) : std::wstring_view{};
-    if (HasFlag(args, L"--quit"))
+    const ParsedCli cli = ParseCommandLine();
+    if (cli.quit)
     {
         return SignalQuitExisting();
     }
-    if (HasFlag(args, L"--probe"))
+    if (cli.probe)
     {
         return RunProbe();
     }
@@ -156,7 +198,7 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR cmdL
     int exitCode = 0;
     {
         ipotyva::core::App app;
-        exitCode = app.Run(instance);
+        exitCode = app.Run(instance, cli.appOptions);
     }
 
     ::CoUninitialize();

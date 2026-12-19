@@ -10,6 +10,16 @@ add_library(ipotyva_core STATIC
     desktop/DesktopTopology.h
     diag/Log.cpp
     diag/Log.h
+    media/MfRuntime.cpp
+    media/MfRuntime.h
+    media/VideoSource.cpp
+    media/VideoSource.h
+    render/D3D11Context.cpp
+    render/D3D11Context.h
+    render/ScaleLayout.cpp
+    render/ScaleLayout.h
+    render/VideoRenderer.cpp
+    render/VideoRenderer.h
     sys/Hardening.cpp
     sys/Hardening.h
     util/Text.cpp
@@ -22,7 +32,11 @@ target_include_directories(ipotyva_core PUBLIC
 ipotyva_apply_flags(ipotyva_core)
 
 # Windows SDK only. Nothing else may ever be added here.
-target_link_libraries(ipotyva_core PUBLIC kernel32 user32 gdi32 ole32)
+# Note: mfplat.dll is loaded dynamically at runtime so Windows N/KN editions fail gracefully;
+# mfuuid is a static GUID library with zero runtime DLL dependency.
+target_link_libraries(ipotyva_core PUBLIC
+    kernel32 user32 gdi32 shell32 ole32 oleaut32
+    d3d11 dxgi dwmapi mfuuid)
 
 configure_file(${PROJECT_SOURCE_DIR}/res/app.manifest.in ${PROJECT_BINARY_DIR}/generated/app.manifest @ONLY)
 

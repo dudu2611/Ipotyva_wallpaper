@@ -78,7 +78,10 @@ bool DesktopHost::Attach(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpected
     if (target_.needsLayeredChild)
     {
         // Opaque layered child surface so DWM composites us inside WS_EX_NOREDIRECTIONBITMAP Progman.
-        if (!::SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA))
+        // When an external GPU renderer (M2+) owns presentation, start at alpha 0 so the first
+        // decoded video frame cross-fades smoothly (240 ms) from the user's original wallpaper.
+        const BYTE initialAlpha = externalRenderer_ ? 0 : 255;
+        if (!::SetLayeredWindowAttributes(hwnd, 0, initialAlpha, LWA_ALPHA))
         {
             IPO_LOG_WARN(L"SetLayeredWindowAttributes failed (error %lu)", ::GetLastError());
         }
@@ -204,6 +207,28 @@ bool DesktopHost::IsRealDesktopAttached() const noexcept
 {
     return IsAttached() &&
            (target_.kind == TopologyKind::RaisedProgman || target_.kind == TopologyKind::ClassicWorkerW);
+}
+
+bool DesktopHost::QuerySurfaceSize(UINT& width, UINT& height) const noexcept
+{
+    if (!IsAttached())
+    {
+        return false;
+    }
+    RECT rc{};
+    if (!::GetClientRect(surface_.Get(), &rc))
+    {
+        return false;
+    }
+    const LONG w = rc.right - rc.left;
+    const LONG h = rc.bottom - rc.top;
+    if (w <= 0 || h <= 0)
+    {
+        return false;
+    }
+    width = static_cast<UINT>(w);
+    height = static_cast<UINT>(h);
+    return true;
 }
 
 bool DesktopHost::EnsureClassRegistered(HINSTANCE instance) noexcept
