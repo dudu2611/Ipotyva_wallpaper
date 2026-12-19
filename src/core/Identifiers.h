@@ -12,9 +12,12 @@ namespace ipotyva::core
 // Per-session mutex ("Local\") => one instance per logged-on user session.
 inline constexpr wchar_t kSingleInstanceMutex[] = L"Local\\Ipotyva.SingleInstance.{7C3B2E4A-9F1D-4E6B-A8C5-2D0F7B91E364}";
 inline constexpr wchar_t kHostWindowClass[] = L"Ipotyva.HostWindow.{7C3B2E4A-9F1D-4E6B-A8C5-2D0F7B91E364}";
+inline constexpr wchar_t kWallpaperSurfaceClass[] =
+    L"Ipotyva.WallpaperSurface.{7C3B2E4A-9F1D-4E6B-A8C5-2D0F7B91E364}";
 inline constexpr wchar_t kAppName[] = L"Ipotyva";
 
 // Private window messages
 inline constexpr UINT kMsgActivateExisting = WM_APP + 1; // second instance asks us to show settings
+inline constexpr UINT kMsgDesktopDetached = WM_APP + 2;  // wallpaper surface was destroyed unexpectedly (e.g. Explorer died)
 
 } // namespace ipotyva::core

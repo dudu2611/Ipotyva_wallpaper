@@ -5,11 +5,26 @@
 #include "core/Identifiers.h"
 #include "diag/Log.h"
 
+#include <array>
+
 namespace ipotyva::core
 {
+namespace
+{
+
+constexpr UINT_PTR kTimerReattach = 1;
+constexpr UINT_PTR kTimerVerify = 2;
+constexpr UINT kVerifyDebounceMs = 250;
+
+// Bounded exponential backoff for Explorer startup / crash recovery (zero polling once attached).
+constexpr std::array<UINT, 6> kReattachBackoffMs = {150, 300, 600, 1200, 2500, 5000};
+
+} // namespace
 
 int App::Run(HINSTANCE instance) noexcept
 {
+    instance_ = instance;
+
     // Broadcast by Explorer every time the taskbar is (re)created, i.e. after explorer.exe restarts.
     msgTaskbarCreated_ = ::RegisterWindowMessageW(L"TaskbarCreated");
 
@@ -19,6 +34,7 @@ int App::Run(HINSTANCE instance) noexcept
     }
 
     IPO_LOG_INFO(L"Ipotyva started");
+    AttachDesktop();
 
     MSG msg{};
     for (;;)
@@ -31,12 +47,14 @@ int App::Run(HINSTANCE instance) noexcept
         if (result == -1)
         {
             IPO_LOG_ERROR(L"GetMessageW failed (error %lu)", ::GetLastError());
+            desktopHost_.Detach();
             return 2;
         }
         ::TranslateMessage(&msg);
         ::DispatchMessageW(&msg);
     }
 
+    desktopHost_.Detach();
     IPO_LOG_INFO(L"Ipotyva exiting");
     return static_cast<int>(msg.wParam);
 }
@@ -105,15 +123,42 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
         OnActivateRequested();
         return 0;
 
+    case kMsgDesktopDetached:
+        OnDesktopDetached();
+        return 0;
+
+    case WM_DISPLAYCHANGE:
+        IPO_LOG_INFO(L"Display configuration changed");
+        desktopHost_.UpdateBounds();
+        ScheduleVerify();
+        return 0;
+
+    case WM_SETTINGCHANGE:
+        // Debounce bursts (theme / wallpaper slideshow / taskbar changes) into one health check.
+        ScheduleVerify();
+        return 0;
+
+    case WM_TIMER:
+        if (wParam == kTimerReattach)
+        {
+            OnReattachTimer();
+            return 0;
+        }
+        if (wParam == kTimerVerify)
+        {
+            OnVerifyTimer();
+            return 0;
+        }
+        break;
+
     case WM_QUERYENDSESSION:
         return TRUE;
 
     case WM_ENDSESSION:
         if (wParam)
         {
-            // Session is ending: the process may be terminated right after we return.
-            // M5: restore the user's original wallpaper here.
-            IPO_LOG_INFO(L"Session ending");
+            IPO_LOG_INFO(L"Session ending; restoring desktop");
+            desktopHost_.Detach();
         }
         return 0;
 
@@ -122,6 +167,9 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
         return 0;
 
     case WM_DESTROY:
+        ::KillTimer(hwnd, kTimerReattach);
+        ::KillTimer(hwnd, kTimerVerify);
+        desktopHost_.Detach();
         ::PostQuitMessage(0);
         return 0;
 
@@ -137,10 +185,84 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
     return ::DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
+void App::AttachDesktop() noexcept
+{
+    if (desktopHost_.Attach(instance_, hostWindow_.Get(), kMsgDesktopDetached))
+    {
+        reattachAttempt_ = 0;
+        if (hostWindow_)
+        {
+            ::KillTimer(hostWindow_.Get(), kTimerReattach);
+        }
+    }
+    else
+    {
+        ScheduleReattach(/*resetBackoff=*/false);
+    }
+}
+
+void App::ScheduleReattach(bool resetBackoff) noexcept
+{
+    if (!hostWindow_)
+    {
+        return;
+    }
+    if (resetBackoff)
+    {
+        reattachAttempt_ = 0;
+    }
+    if (reattachAttempt_ >= kReattachBackoffMs.size())
+    {
+        IPO_LOG_WARN(L"Re-attach backoff exhausted; waiting for TaskbarCreated or display event");
+        ::KillTimer(hostWindow_.Get(), kTimerReattach);
+        return;
+    }
+
+    const UINT delayMs = kReattachBackoffMs[reattachAttempt_++];
+    IPO_LOG_INFO(L"Scheduling desktop re-attach #%zu in %u ms", reattachAttempt_, delayMs);
+    ::SetTimer(hostWindow_.Get(), kTimerReattach, delayMs, nullptr);
+}
+
+void App::ScheduleVerify() noexcept
+{
+    if (hostWindow_)
+    {
+        ::SetTimer(hostWindow_.Get(), kTimerVerify, kVerifyDebounceMs, nullptr);
+    }
+}
+
+void App::OnReattachTimer() noexcept
+{
+    if (hostWindow_)
+    {
+        ::KillTimer(hostWindow_.Get(), kTimerReattach);
+    }
+    AttachDesktop();
+}
+
+void App::OnVerifyTimer() noexcept
+{
+    if (hostWindow_)
+    {
+        ::KillTimer(hostWindow_.Get(), kTimerVerify);
+    }
+    if (!desktopHost_.VerifyAndRepair(instance_, hostWindow_.Get(), kMsgDesktopDetached))
+    {
+        ScheduleReattach(/*resetBackoff=*/false);
+    }
+}
+
 void App::OnExplorerRestarted() noexcept
 {
-    // M1: DesktopHost::Reattach(); M5: TrayIcon::Recreate().
+    // M5 will also call TrayIcon::Recreate() here.
     IPO_LOG_INFO(L"Explorer restarted (TaskbarCreated)");
+    ScheduleReattach(/*resetBackoff=*/true);
+}
+
+void App::OnDesktopDetached() noexcept
+{
+    IPO_LOG_WARN(L"Desktop surface detached unexpectedly; scheduling recovery");
+    ScheduleReattach(/*resetBackoff=*/true);
 }
 
 void App::OnActivateRequested() noexcept
