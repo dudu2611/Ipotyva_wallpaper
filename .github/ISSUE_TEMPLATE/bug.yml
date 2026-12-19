@@ -1,0 +1,38 @@
+name: Bug report
+description: Something is not working
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Ipotyva version
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version and build (run `winver`)
+      placeholder: "Windows 11 25H2, build 26200.xxxx"
+    validations:
+      required: true
+  - type: dropdown
+    id: arch
+    attributes:
+      label: Architecture
+      options: [x64, ARM64]
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver version
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / what happened
+    validations:
+      required: true
+  - type: textarea
+    id: video
+    attributes:
+      label: Video details (container, codec, resolution, fps)

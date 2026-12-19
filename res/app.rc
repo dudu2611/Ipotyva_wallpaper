@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Ipotyva contributors
+#pragma code_page(65001)
+
+#include <winres.h>
+#include "resource.h"
+#include "Version.h"
+
+LANGUAGE LANG_NEUTRAL, SUBLANG_NEUTRAL
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION    IPOTYVA_VERSION_MAJOR, IPOTYVA_VERSION_MINOR, IPOTYVA_VERSION_PATCH, IPOTYVA_VERSION_BUILD
+ PRODUCTVERSION IPOTYVA_VERSION_MAJOR, IPOTYVA_VERSION_MINOR, IPOTYVA_VERSION_PATCH, IPOTYVA_VERSION_BUILD
+ FILEFLAGSMASK  VS_FFI_FILEFLAGSMASK
+#ifdef IPOTYVA_DEBUG
+ FILEFLAGS      VS_FF_DEBUG
+#else
+ FILEFLAGS      0x0L
+#endif
+ FILEOS         VOS_NT_WINDOWS32
+ FILETYPE       VFT_APP
+ FILESUBTYPE    VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "000004b0"
+        BEGIN
+            VALUE "CompanyName",      "Ipotyva contributors"
+            VALUE "FileDescription",  "Ipotyva video wallpaper"
+            VALUE "FileVersion",      IPOTYVA_VERSION_STRING
+            VALUE "InternalName",     "Ipotyva"
+            VALUE "LegalCopyright",   "Copyright (C) " IPOTYVA_COPYRIGHT_YEAR " Ipotyva contributors. GPL-3.0-or-later."
+            VALUE "OriginalFilename", "Ipotyva.exe"
+            VALUE "ProductName",      "Ipotyva"
+            VALUE "ProductVersion",   IPOTYVA_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0000, 1200
+    END
+END

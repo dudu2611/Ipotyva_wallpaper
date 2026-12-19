@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Ipotyva contributors
+//
+// Shared identifiers. Changing any of these breaks single-instance detection between versions.
+#pragma once
+
+#include <windows.h>
+
+namespace ipotyva::core
+{
+
+// Per-session mutex ("Local\") => one instance per logged-on user session.
+inline constexpr wchar_t kSingleInstanceMutex[] = L"Local\\Ipotyva.SingleInstance.{7C3B2E4A-9F1D-4E6B-A8C5-2D0F7B91E364}";
+inline constexpr wchar_t kHostWindowClass[] = L"Ipotyva.HostWindow.{7C3B2E4A-9F1D-4E6B-A8C5-2D0F7B91E364}";
+inline constexpr wchar_t kAppName[] = L"Ipotyva";
+
+// Private window messages
+inline constexpr UINT kMsgActivateExisting = WM_APP + 1; // second instance asks us to show settings
+
+} // namespace ipotyva::core

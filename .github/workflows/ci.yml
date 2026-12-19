@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.arch }} / ${{ matrix.config }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+        config: [Debug, Release]
+        include:
+          - arch: x64
+            devcmd: amd64
+            run_tests: true
+          - arch: arm64
+            devcmd: amd64_arm64
+            run_tests: false   # cross-compiled; cannot run on the x64 runner
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.devcmd }}
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.arch }}
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.arch }}-${{ matrix.config == 'Debug' && 'debug' || 'release' }}
+
+      - name: Test
+        if: matrix.run_tests
+        run: ctest --preset x64-${{ matrix.config == 'Debug' && 'debug' || 'release' }}
+
+      - name: Upload binaries
+        if: matrix.config == 'Release'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ipotyva-${{ matrix.arch }}
+          path: |
+            build/${{ matrix.arch }}/src/Release/Ipotyva.exe
+            build/${{ matrix.arch }}/src/Release/Ipotyva.pdb
+          if-no-files-found: error
+
+  analyze:
+    name: MSVC code analysis
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Configure
+        run: cmake --preset x64 -DIPOTYVA_ANALYZE=ON -DIPOTYVA_BUILD_TESTS=OFF
+      - name: Build with /analyze
+        run: cmake --build --preset x64-debug

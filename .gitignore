@@ -1,0 +1,43 @@
+# Build output
+/build/
+/out/
+/install/
+/dist/
+
+# CMake
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+
+# Visual Studio / VS Code
+.vs/
+*.user
+*.suo
+*.VC.db
+*.VC.opendb
+*.ipch
+.vscode/*
+!.vscode/extensions.json
+
+# Compiled artifacts
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.exe
+*.dll
+*.res
+*.msi
+*.wixpdb
+
+# Crash dumps / logs
+*.dmp
+*.log
+
+# Local test media (never commit videos)
+/media/
+*.mp4
+*.mkv
+*.webm
+*.mov
