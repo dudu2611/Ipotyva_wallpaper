@@ -57,7 +57,9 @@ flowchart TD
 | `render/Renderer` | Dispositivo D3D11, uma swap chain flip-model por monitor, scaling (fill/fit/stretch/center), recuperação de device-lost | `D3D11CreateDevice`, `IDXGIFactory2::CreateSwapChainForHwnd`, `DXGI_SWAP_EFFECT_FLIP_DISCARD` |
 | `media/VideoSource` | Abrir o arquivo, loop, play/pause, mudo, decodificação por hardware em modo *frame server* | `IMFMediaEngineEx`, `IMFDXGIDeviceManager`, `TransferVideoFrame` |
 | `policy/PlaybackPolicy` | Decidir quando pausar: app em fullscreen, bateria, economia de energia, sessão bloqueada, monitor desligado, RDP, wallpaper encoberto | `SHQueryUserNotificationState`, `RegisterPowerSettingNotification`, `WTSRegisterSessionNotification`, `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` |
-| `ui/TrayIcon` | Menu (abrir vídeo, pausar, mudo, monitores, iniciar com o Windows, sair) e recriação após o Explorer reiniciar | `Shell_NotifyIconW`, `TrackPopupMenuEx`, `IFileOpenDialog` |
+| `ui/TrayIcon` | Menu (abrir vídeo, pausar, configurações, sair) e recriação após o Explorer reiniciar | `Shell_NotifyIconW`, `TrackPopupMenuEx`, `IFileOpenDialog` |
+| `ui/SettingsWindow` | Janela única de configurações (Claro/Escuro/Mica, DPI PerMonitorV2, miniatura estática) | `DwmSetWindowAttribute`, `SetWindowTheme`, `IFileOpenDialog` |
+| `i18n/Strings` | Tabela localizada `pt-BR` e `en-US` com detecção automática do idioma do Windows | `GetUserDefaultUILanguage` |
 | `config/Config` | Leitura/escrita de INI UTF-8 com parser próprio e escrita atômica | `ReplaceFileW` / `MoveFileExW(MOVEFILE_REPLACE_EXISTING)` |
 | `sys/Autostart` | Entrada em `HKCU\...\Run` | `RegSetKeyValueW` |
 | `diag/Diagnostics` | Log em anel (arquivo pequeno com rotação), crash dump e handler de SEH | `SetUnhandledExceptionFilter`, `MiniDumpWriteDump` |
@@ -185,6 +187,8 @@ Use VMs Hyper-V para x64. Para ARM64, um dispositivo Snapdragon ou VM ARM. O tes
 | Interface | Bandeja **+ janela de configurações** em Win32 puro |
 | Escopo v1 | **Um único vídeo em loop preenchendo todos os monitores** (playlist, vídeo por monitor e áudio ficam para depois) |
 | Distribuição | **Instalador** (proposta: MSI via WiX, bom para implantação via GPO/Intune em LTSC) no M5 |
+| Idiomas (v1) | **Português (`pt-BR`) e Inglês (`en-US`)**, detecção automática + seletor nas configurações |
+| Identidade visual | **Flor do Amanhecer** (coral-ipê + Verde-Mata `#2EA67D`), janela única nativa Win32/Mica ([DESIGN.pt-BR.md](DESIGN.pt-BR.md)) |
 | Nome / repo | **Ipotyva** / `Ipotyva_wallpaper` |
 
 Com isso, a linha do Win10 LTSC 2019 (1809) sai da matriz de testes.

@@ -42,9 +42,10 @@ For ARM64, use the **x64_arm64 Cross Tools Command Prompt** with `--preset arm64
 
 The output is `build/<arch>/src/<Config>/Ipotyva.exe`.
 
-## Architecture
+## Architecture & Design
 
-See [docs/ARCHITECTURE.pt-BR.md](docs/ARCHITECTURE.pt-BR.md).
+- Architecture & roadmap: [docs/ARCHITECTURE.pt-BR.md](docs/ARCHITECTURE.pt-BR.md)
+- Visual & artistic direction: [docs/DESIGN.pt-BR.md](docs/DESIGN.pt-BR.md)
 
 ## License
 
