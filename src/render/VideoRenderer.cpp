@@ -41,13 +41,18 @@ VideoRenderer::~VideoRenderer()
     Stop();
 }
 
-bool VideoRenderer::Start(std::vector<desktop::SurfaceInfo> surfaces) noexcept
+bool VideoRenderer::Start(std::vector<desktop::SurfaceInfo> surfaces, HWND notifyHwnd,
+                          UINT notifyMsg) noexcept
 {
     if (running_.load(std::memory_order_acquire))
     {
         SyncSurfaces(std::move(surfaces), /*waitForCompletion=*/false);
         return true;
     }
+
+    notifyHwnd_ = notifyHwnd;
+    notifyMsg_ = notifyMsg;
+    lastNotifiedState_ = media::VideoState::Empty;
 
     wakeEvent_.Reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
     abortPresentEvent_.Reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
@@ -179,6 +184,19 @@ void VideoRenderer::Wake() noexcept
     if (wakeEvent_)
     {
         ::SetEvent(wakeEvent_.Get());
+    }
+}
+
+void VideoRenderer::NotifyMediaState(media::VideoState state, media::MfInitResult mfStatus) noexcept
+{
+    if (state == lastNotifiedState_ && mfStatus == media::MfInitResult::Ok)
+    {
+        return;
+    }
+    lastNotifiedState_ = state;
+    if (notifyHwnd_ && notifyMsg_ != 0 && ::IsWindow(notifyHwnd_))
+    {
+        ::PostMessageW(notifyHwnd_, notifyMsg_, static_cast<WPARAM>(state), static_cast<LPARAM>(mfStatus));
     }
 }
 
@@ -686,6 +704,7 @@ void VideoRenderer::ThreadMain() noexcept
             {
                 playing_ = false;
                 video_.Close();
+                NotifyMediaState(media::VideoState::Empty, mfStatus_.load(std::memory_order_acquire));
             }
             else
             {
@@ -696,7 +715,15 @@ void VideoRenderer::ThreadMain() noexcept
                 if (pipelineReady)
                 {
                     playing_ = false;
-                    (void)video_.OpenFile(mf_, currentVideoPath_);
+                    const HRESULT openHr = video_.OpenFile(mf_, currentVideoPath_);
+                    if (FAILED(openHr))
+                    {
+                        NotifyMediaState(media::VideoState::Error, media::MfInitResult::Ok);
+                    }
+                }
+                else
+                {
+                    NotifyMediaState(media::VideoState::Error, mfStatus_.load(std::memory_order_acquire));
                 }
             }
         }
@@ -724,8 +751,14 @@ void VideoRenderer::ThreadMain() noexcept
         }
 
         // 6) Reconcile playback state with Media Engine readiness.
+        const media::VideoState vState = video_.State();
+        if (vState == media::VideoState::Ready || vState == media::VideoState::Error)
+        {
+            NotifyMediaState(vState, mfStatus_.load(std::memory_order_acquire));
+        }
+
         const bool canPlay = pipelineReady && !targets_.empty() && !paused_ && !currentVideoPath_.empty() &&
-                             video_.State() == media::VideoState::Ready;
+                             vState == media::VideoState::Ready;
         if (canPlay && !playing_)
         {
             video_.Play();

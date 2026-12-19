@@ -37,7 +37,9 @@ public:
     VideoRenderer& operator=(const VideoRenderer&) = delete;
 
     // Starts the render thread with the initial list of monitor surfaces.
-    [[nodiscard]] bool Start(std::vector<desktop::SurfaceInfo> surfaces) noexcept;
+    // Optional notifyHwnd/notifyMsg receives WPARAM=media::VideoState, LPARAM=media::MfInitResult on transitions.
+    [[nodiscard]] bool Start(std::vector<desktop::SurfaceInfo> surfaces, HWND notifyHwnd = nullptr,
+                             UINT notifyMsg = 0) noexcept;
     void Stop() noexcept;
 
     void LoadVideo(std::wstring_view filePath);
@@ -85,12 +87,16 @@ private:
     void SleepInterruptible(std::int64_t duration100ns) noexcept;
     void WaitForNextVBlank() noexcept;
     void Wake() noexcept;
+    void NotifyMediaState(media::VideoState state, media::MfInitResult mfStatus) noexcept;
 
     std::thread thread_;
     util::UniqueHandle wakeEvent_;
     util::UniqueHandle abortPresentEvent_;
     util::UniqueHandle surfaceSyncEvent_;
     util::UniqueHandle frameTimer_;
+    HWND notifyHwnd_ = nullptr;
+    UINT notifyMsg_ = 0;
+    media::VideoState lastNotifiedState_ = media::VideoState::Empty;
     std::atomic<bool> running_{false};
     std::atomic<media::MfInitResult> mfStatus_{media::MfInitResult::Ok};
 

@@ -1,4 +1,6 @@
 add_library(ipotyva_core STATIC
+    config/Config.cpp
+    config/Config.h
     core/App.cpp
     core/App.h
     core/Identifiers.h
@@ -12,6 +14,8 @@ add_library(ipotyva_core STATIC
     diag/Log.h
     display/MonitorManager.cpp
     display/MonitorManager.h
+    i18n/Strings.cpp
+    i18n/Strings.h
     media/MfRuntime.cpp
     media/MfRuntime.h
     media/VideoSource.cpp
@@ -26,23 +30,34 @@ add_library(ipotyva_core STATIC
     render/ScaleLayout.h
     render/VideoRenderer.cpp
     render/VideoRenderer.h
+    sys/Autostart.cpp
+    sys/Autostart.h
     sys/Hardening.cpp
     sys/Hardening.h
+    ui/SettingsWindow.cpp
+    ui/SettingsWindow.h
+    ui/Theme.cpp
+    ui/Theme.h
+    ui/TrayIcon.cpp
+    ui/TrayIcon.h
+    ui/VideoThumbnail.cpp
+    ui/VideoThumbnail.h
     util/Text.cpp
     util/Text.h
     util/UniqueHandle.h)
 
 target_include_directories(ipotyva_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/res
     ${PROJECT_BINARY_DIR}/generated)
 ipotyva_apply_flags(ipotyva_core)
 
 # Windows SDK only. Nothing else may ever be added here.
-# Note: mfplat.dll is loaded dynamically at runtime so Windows N/KN editions fail gracefully;
-# mfuuid is a static GUID library with zero runtime DLL dependency.
+# Note: mfplat.dll and mfreadwrite.dll are loaded dynamically at runtime so Windows N/KN editions
+# fail gracefully; uuid and mfuuid are static GUID libraries with zero runtime DLL dependency.
 target_link_libraries(ipotyva_core PUBLIC
     kernel32 user32 gdi32 shell32 shcore wtsapi32 ole32 oleaut32
-    d3d11 dxgi dwmapi uuid mfuuid)
+    d3d11 dxgi d2d1 dwrite dwmapi uuid mfuuid)
 
 configure_file(${PROJECT_SOURCE_DIR}/res/app.manifest.in ${PROJECT_BINARY_DIR}/generated/app.manifest @ONLY)
 
