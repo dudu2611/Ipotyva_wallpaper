@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ipotyva contributors
 //
-// Dedicated GPU video rendering thread: bridges Media Foundation (DXVA frame-server) and
-// Direct3D 11 / DXGI flip-model presentation with adaptive frame pacing, 240 ms ease-out
-// fade-in, 0% CPU sleep when paused, and automatic DXGI device-lost recovery.
+// Dedicated GPU video rendering thread: decodes a single video ONCE via DXVA (IMFMediaEngineEx)
+// and transfers/presents it across N per-monitor DXGI flip-model swap chains with incremental
+// hotplug support, per-monitor 240 ms ease-out fade-in, 0% CPU sleep when paused, and automatic
+// DXGI device-lost recovery.
 #pragma once
 
+#include "desktop/DesktopHost.h"
 #include "media/MfRuntime.h"
 #include "media/VideoSource.h"
 #include "render/D3D11Context.h"
@@ -20,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace ipotyva::render
 {
@@ -33,15 +36,18 @@ public:
     VideoRenderer(const VideoRenderer&) = delete;
     VideoRenderer& operator=(const VideoRenderer&) = delete;
 
-    // Starts the render thread. Non-blocking; D3D11/Media Foundation initialize on the render thread.
-    [[nodiscard]] bool Start(HWND surfaceHwnd, bool layeredSurface) noexcept;
+    // Starts the render thread with the initial list of monitor surfaces.
+    [[nodiscard]] bool Start(std::vector<desktop::SurfaceInfo> surfaces) noexcept;
     void Stop() noexcept;
 
     void LoadVideo(std::wstring_view filePath);
     void SetScaleMode(ScaleMode mode) noexcept;
     void SetPaused(bool paused) noexcept;
-    void NotifyResize(UINT width, UINT height) noexcept;
-    void NotifySurfaceChanged(HWND newSurfaceHwnd, bool layeredSurface) noexcept;
+
+    // Incrementally reconciles per-monitor swap chains against the current surface list.
+    // Pass waitForCompletion=true whenever any removed surface HWND is about to be destroyed
+    // on the UI thread, guaranteeing its swap chain is released first.
+    void SyncSurfaces(std::vector<desktop::SurfaceInfo> surfaces, bool waitForCompletion = false) noexcept;
 
     [[nodiscard]] bool IsRunning() const noexcept { return running_.load(std::memory_order_acquire); }
     [[nodiscard]] media::MfInitResult MediaFoundationStatus() const noexcept
@@ -50,13 +56,32 @@ public:
     }
 
 private:
+    struct MonitorTarget
+    {
+        std::wstring deviceName;
+        HWND hwnd = nullptr;
+        UINT width = 0;
+        UINT height = 0;
+        bool isLayered = false;
+        bool isPrimary = false;
+        Microsoft::WRL::ComPtr<IDXGISwapChain2> swapChain;
+        util::UniqueHandle latencyWaitable;
+        bool hasFirstFrame = false;
+        bool fadeActive = false;
+        BYTE lastFadeAlpha = 0;
+        std::int64_t fadeStartQpc = 0;
+    };
+
     void ThreadMain() noexcept;
     bool InitializePipeline() noexcept;
     void ShutdownPipeline() noexcept;
+    bool ReconcileTargets(const std::vector<desktop::SurfaceInfo>& desired, bool& deviceLost) noexcept;
     bool RecoverDeviceLost() noexcept;
-    bool PresentCurrentFrame(bool& deviceLost) noexcept;
-    void StartFadeIn() noexcept;
-    void StepFadeIn() noexcept;
+    bool PresentAllTargets(bool& deviceLost) noexcept;
+    bool PresentTarget(MonitorTarget& target, std::uint32_t videoW, std::uint32_t videoH,
+                       bool blockingLatencyWait, bool& deviceLost) noexcept;
+    void StartTargetFadeIn(MonitorTarget& target) noexcept;
+    bool StepAllFadeIns() noexcept;
     void SleepInterruptible(std::int64_t duration100ns) noexcept;
     void WaitForNextVBlank() noexcept;
     void Wake() noexcept;
@@ -64,19 +89,16 @@ private:
     std::thread thread_;
     util::UniqueHandle wakeEvent_;
     util::UniqueHandle abortPresentEvent_;
+    util::UniqueHandle surfaceSyncEvent_;
     util::UniqueHandle frameTimer_;
     std::atomic<bool> running_{false};
     std::atomic<media::MfInitResult> mfStatus_{media::MfInitResult::Ok};
 
-    // Pending commands from UI thread (lock held only for copying small command state).
+    // Pending commands from UI thread (lock held only briefly while copying small state).
     std::mutex cmdMutex_;
     bool stopRequested_ = false;
-    bool surfaceChanged_ = false;
-    HWND pendingSurface_ = nullptr;
-    bool pendingLayered_ = false;
-    bool resizePending_ = false;
-    UINT pendingWidth_ = 0;
-    UINT pendingHeight_ = 0;
+    bool surfacesChanged_ = false;
+    std::vector<desktop::SurfaceInfo> pendingSurfaces_;
     bool videoChanged_ = false;
     std::wstring pendingVideoPath_;
     bool scaleChanged_ = false;
@@ -88,16 +110,12 @@ private:
     media::MfRuntime mf_;
     D3D11Context d3d_;
     media::VideoSource video_;
-    HWND surfaceHwnd_ = nullptr;
-    bool layeredSurface_ = false;
+    std::vector<desktop::SurfaceInfo> desiredSurfaces_;
+    std::vector<MonitorTarget> targets_;
     std::wstring currentVideoPath_;
     ScaleMode scaleMode_ = ScaleMode::Fill;
     bool paused_ = false;
     bool playing_ = false;
-    bool hasFirstFrame_ = false;
-    bool fadeActive_ = false;
-    BYTE lastFadeAlpha_ = 0;
-    std::int64_t fadeStartQpc_ = 0;
     std::int64_t qpcFrequency_ = 1;
     LONGLONG lastPts_ = -1;
     std::int64_t frameInterval100ns_ = 0;

@@ -10,6 +10,7 @@
 #include "core/Identifiers.h"
 #include "core/SingleInstance.h"
 #include "desktop/DesktopTopology.h"
+#include "display/MonitorManager.h"
 #include "diag/Log.h"
 #include "render/ScaleLayout.h"
 #include "sys/Hardening.h"
@@ -149,6 +150,25 @@ int RunProbe() noexcept
             snapshot.virtualScreen.bottom - snapshot.virtualScreen.top)))
     {
         WriteProbeOutput(report);
+    }
+
+    const auto monitors = ipotyva::display::EnumerateMonitors();
+    wchar_t monLine[256];
+    if (SUCCEEDED(::StringCchPrintfW(monLine, ARRAYSIZE(monLine), L"Monitors (%zu):\n", monitors.size())))
+    {
+        WriteProbeOutput(monLine);
+    }
+    for (std::size_t i = 0; i < monitors.size(); ++i)
+    {
+        const auto& m = monitors[i];
+        if (SUCCEEDED(::StringCchPrintfW(
+                monLine, ARRAYSIZE(monLine),
+                L"  [%zu] %s: (%ld,%ld)-(%ld,%ld) %ldx%ld DPI=%u (%u%%)%s\n", i, m.deviceName.c_str(),
+                m.bounds.left, m.bounds.top, m.bounds.right, m.bounds.bottom, m.Width(), m.Height(), m.dpiX,
+                m.ScalePercent(), m.isPrimary ? L" [primary]" : L"")))
+        {
+            WriteProbeOutput(monLine);
+        }
     }
     return 0;
 }

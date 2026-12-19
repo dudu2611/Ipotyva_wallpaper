@@ -30,9 +30,8 @@ HRESULT D3D11Context::Initialize(const media::MfRuntime& mf) noexcept
         D3D_FEATURE_LEVEL_10_0,
     };
 
-    UINT flags = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+    const UINT flags = D3D11_CREATE_DEVICE_VIDEO_SUPPORT | D3D11_CREATE_DEVICE_BGRA_SUPPORT;
 #if defined(IPOTYVA_DEBUG)
-    // Enable the D3D debug layer only if installed on the dev machine; fall back silently if absent.
     const UINT debugFlags = flags | D3D11_CREATE_DEVICE_DEBUG;
 #endif
 
@@ -125,7 +124,6 @@ HRESULT D3D11Context::Initialize(const media::MfRuntime& mf) noexcept
 
 void D3D11Context::Shutdown() noexcept
 {
-    DestroySwapChain();
     dxgiManager_.Reset();
     factory_.Reset();
     if (context_)
@@ -138,9 +136,12 @@ void D3D11Context::Shutdown() noexcept
     resetToken_ = 0;
 }
 
-HRESULT D3D11Context::CreateSwapChain(HWND hwnd, UINT width, UINT height) noexcept
+HRESULT D3D11Context::CreateSwapChain(HWND hwnd, UINT width, UINT height,
+                                      Microsoft::WRL::ComPtr<IDXGISwapChain2>& outSwapChain,
+                                      util::UniqueHandle& outLatencyWaitable) const noexcept
 {
-    DestroySwapChain();
+    outSwapChain.Reset();
+    outLatencyWaitable.Reset();
 
     if (!device_ || !factory_ || !hwnd || !::IsWindow(hwnd) || width == 0 || height == 0)
     {
@@ -171,42 +172,30 @@ HRESULT D3D11Context::CreateSwapChain(HWND hwnd, UINT width, UINT height) noexce
         return hr;
     }
 
-    // Never allow Alt+Enter or DXGI display mode hijacking on our wallpaper window.
+    // Never allow Alt+Enter or DXGI display mode hijacking on wallpaper surfaces.
     (void)factory_->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
 
-    hr = swapChain1.As(&swapChain_);
+    Microsoft::WRL::ComPtr<IDXGISwapChain2> swapChain2;
+    hr = swapChain1.As(&swapChain2);
     if (FAILED(hr))
     {
         IPO_LOG_ERROR(L"QueryInterface(IDXGISwapChain2) failed (0x%08lX)", static_cast<unsigned long>(hr));
         return hr;
     }
 
-    (void)swapChain_->SetMaximumFrameLatency(1);
-    frameLatencyWaitable_.Reset(swapChain_->GetFrameLatencyWaitableObject());
-    width_ = width;
-    height_ = height;
+    (void)swapChain2->SetMaximumFrameLatency(1);
+    outLatencyWaitable.Reset(swapChain2->GetFrameLatencyWaitableObject());
+    outSwapChain = std::move(swapChain2);
 
-    IPO_LOG_INFO(L"DXGI flip-model swap chain created (%ux%u, 2 buffers, waitable)", width_, height_);
+    IPO_LOG_INFO(L"DXGI flip-model swap chain created (%ux%u, 2 buffers, waitable)", width, height);
     return S_OK;
 }
 
-void D3D11Context::DestroySwapChain() noexcept
+HRESULT D3D11Context::ResizeSwapChain(IDXGISwapChain2* swapChain, UINT width, UINT height) const noexcept
 {
-    frameLatencyWaitable_.Reset();
-    swapChain_.Reset();
-    width_ = 0;
-    height_ = 0;
-}
-
-HRESULT D3D11Context::ResizeSwapChain(UINT width, UINT height) noexcept
-{
-    if (!swapChain_ || width == 0 || height == 0)
+    if (!swapChain || width == 0 || height == 0)
     {
         return E_INVALIDARG;
-    }
-    if (width == width_ && height == height_)
-    {
-        return S_OK;
     }
 
     if (context_)
@@ -215,37 +204,17 @@ HRESULT D3D11Context::ResizeSwapChain(UINT width, UINT height) noexcept
         context_->Flush();
     }
 
-    const HRESULT hr = swapChain_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN,
-                                                 DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT);
+    const HRESULT hr = swapChain->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN,
+                                                DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT);
     if (SUCCEEDED(hr))
     {
-        width_ = width;
-        height_ = height;
-        IPO_LOG_INFO(L"Swap chain resized to %ux%u", width_, height_);
+        IPO_LOG_INFO(L"Swap chain resized to %ux%u", width, height);
     }
     else
     {
         IPO_LOG_WARN(L"ResizeBuffers(%ux%u) failed (0x%08lX)", width, height, static_cast<unsigned long>(hr));
     }
     return hr;
-}
-
-HRESULT D3D11Context::AcquireBackBuffer(Microsoft::WRL::ComPtr<ID3D11Texture2D>& out) const noexcept
-{
-    if (!swapChain_)
-    {
-        return E_UNEXPECTED;
-    }
-    return swapChain_->GetBuffer(0, IID_PPV_ARGS(&out));
-}
-
-HRESULT D3D11Context::Present() noexcept
-{
-    if (!swapChain_)
-    {
-        return E_UNEXPECTED;
-    }
-    return swapChain_->Present(1, 0);
 }
 
 HRESULT D3D11Context::DeviceRemovedReason() const noexcept
