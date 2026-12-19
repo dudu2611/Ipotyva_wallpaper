@@ -515,6 +515,11 @@ ui::SettingsViewState App::BuildSettingsState() const
     s.playbackState = ComputeTrayState();
     s.pauseReason = playbackPolicy_.ActivePauseReason();
     s.monitorCount = monitors_.empty() ? 1 : monitors_.size();
+    if (!monitors_.empty())
+    {
+        s.primaryMonitorWidth = monitors_[0].Width();
+        s.primaryMonitorHeight = monitors_[0].Height();
+    }
     s.videoMeta = videoMeta_;
     return s;
 }

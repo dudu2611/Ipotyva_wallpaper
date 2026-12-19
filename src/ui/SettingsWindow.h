@@ -32,6 +32,8 @@ struct SettingsViewState
     TrayState playbackState = TrayState::Idle;
     policy::PauseReason pauseReason = policy::PauseReason::None;
     std::size_t monitorCount = 1;
+    LONG primaryMonitorWidth = 0;
+    LONG primaryMonitorHeight = 0;
     VideoMetadata videoMeta{};
 };
 
@@ -110,6 +112,7 @@ private:
     [[nodiscard]] ControlId HitTest(float dipX, float dipY) const noexcept;
     [[nodiscard]] bool IsControlEnabled(ControlId id) const noexcept;
     void ActivateControl(ControlId id) noexcept;
+    [[nodiscard]] UINT TrackDropdownMenu(ControlId id, HMENU menu) noexcept;
     void ShowScaleMenu() noexcept;
     void ShowLanguageMenu() noexcept;
     void ShowAboutDialog() noexcept;
@@ -140,14 +143,19 @@ private:
     Microsoft::WRL::ComPtr<IDWriteTextFormat> fmtTitle_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> fmtSection_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> fmtBody_;
-    Microsoft::WRL::ComPtr<IDWriteTextFormat> fmtBodyBold_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> fmtCardTitle_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> fmtSmall_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> fmtSmallWrap_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> fmtSmallSingle_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> fmtButton_;
 
     std::array<D2D1_RECT_F, static_cast<std::size_t>(ControlId::Count)> controlRects_{};
     ControlId hovered_ = ControlId::None;
     ControlId pressed_ = ControlId::None;
     ControlId focused_ = ControlId::None;
+    ControlId openDropdown_ = ControlId::None;
+    ControlId suppressDropdownClick_ = ControlId::None;
+    ULONGLONG suppressDropdownUntilTick_ = 0;
     bool trackingMouse_ = false;
 };
 

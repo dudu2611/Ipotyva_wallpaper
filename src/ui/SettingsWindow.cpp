@@ -19,25 +19,26 @@ namespace
 {
 
 constexpr wchar_t kSettingsWindowClass[] = L"Ipotyva.SettingsWindow.{7C3B2E4A-9F1D-4E6B-A8C5-2D0F7B91E364}";
-constexpr float kClientWidthDip = 500.0f;
-constexpr float kClientHeightDip = 636.0f;
+constexpr float kClientWidthDip = 520.0f;
+constexpr float kClientHeightDip = 672.0f;
 constexpr float kMargin = 20.0f;
 constexpr float kCardRadius = 8.0f;
 constexpr float kControlRadius = 4.0f;
 
 // Layout Y coordinates in DIPs (exact 4-DIP grid matching docs/DESIGN.pt-BR.md).
 constexpr float kCard1Top = 94.0f;
-constexpr float kCard1Bottom = 222.0f;
-constexpr float kCard2Top = 250.0f;
-constexpr float kCard2Bottom = 334.0f;
-constexpr float kCard3Top = 362.0f;
-constexpr float kCard3Bottom = 490.0f;
-constexpr float kCard4Top = 518.0f;
-constexpr float kCard4Bottom = 598.0f;
-constexpr float kFooterTop = 606.0f;
+constexpr float kCard1Bottom = 258.0f;
+constexpr float kCard2Top = 286.0f;
+constexpr float kCard2Bottom = 370.0f;
+constexpr float kCard3Top = 398.0f;
+constexpr float kCard3Bottom = 526.0f;
+constexpr float kCard4Top = 554.0f;
+constexpr float kCard4Bottom = 634.0f;
+constexpr float kFooterTop = 642.0f;
 
-constexpr D2D1_RECT_F kThumbRect = {kMargin + 14.0f, kCard1Top + 14.0f, kMargin + 14.0f + 176.0f,
-                                    kCard1Top + 14.0f + 99.0f};
+// Crisp 16:9 thumbnail (192x108 DIP) vertically centered inside Card 1.
+constexpr D2D1_RECT_F kThumbRect = {kMargin + 14.0f, kCard1Top + 28.0f, kMargin + 14.0f + 192.0f,
+                                    kCard1Top + 28.0f + 108.0f};
 
 struct MenuTraits
 {
@@ -161,11 +162,21 @@ void SettingsWindow::Hide() noexcept
     {
         ::ShowWindow(hwnd_.Get(), SW_HIDE);
     }
+    // Release Direct2D GPU/RAM resources while Settings is hidden; recreated lazily on next Show().
+    DiscardRenderTarget();
 }
 
 void SettingsWindow::Destroy() noexcept
 {
     DiscardRenderTarget();
+    fmtButton_.Reset();
+    fmtSmallSingle_.Reset();
+    fmtSmallWrap_.Reset();
+    fmtSmall_.Reset();
+    fmtCardTitle_.Reset();
+    fmtBody_.Reset();
+    fmtSection_.Reset();
+    fmtTitle_.Reset();
     dwriteFactory_.Reset();
     d2dFactory_.Reset();
     if (hwnd_ && ::IsWindow(hwnd_.Get()))
@@ -309,7 +320,7 @@ bool SettingsWindow::EnsureCreated(HINSTANCE instance) noexcept
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     const HWND created = ::CreateWindowExW(0, kSettingsWindowClass,
                                            i18n::Tr(state_.config.language, i18n::StringId::AppTitle), style,
-                                           CW_USEDEFAULT, CW_USEDEFAULT, 520, 660, nullptr, nullptr,
+                                           CW_USEDEFAULT, CW_USEDEFAULT, 540, 710, nullptr, nullptr,
                                            instance_, this);
     if (!created)
     {
@@ -396,9 +407,13 @@ void SettingsWindow::UpdateTextFormats() noexcept
     makeFmt(13.5f, DWRITE_FONT_WEIGHT_REGULAR, DWRITE_TEXT_ALIGNMENT_LEADING,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true, fmtBody_);
     makeFmt(14.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_LEADING,
-            DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true, fmtBodyBold_);
+            DWRITE_PARAGRAPH_ALIGNMENT_NEAR, true, fmtCardTitle_);
     makeFmt(12.0f, DWRITE_FONT_WEIGHT_REGULAR, DWRITE_TEXT_ALIGNMENT_LEADING,
-            DWRITE_PARAGRAPH_ALIGNMENT_CENTER, false, fmtSmall_);
+            DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true, fmtSmall_);
+    makeFmt(12.0f, DWRITE_FONT_WEIGHT_REGULAR, DWRITE_TEXT_ALIGNMENT_LEADING,
+            DWRITE_PARAGRAPH_ALIGNMENT_NEAR, false, fmtSmallWrap_);
+    makeFmt(12.0f, DWRITE_FONT_WEIGHT_REGULAR, DWRITE_TEXT_ALIGNMENT_LEADING,
+            DWRITE_PARAGRAPH_ALIGNMENT_NEAR, true, fmtSmallSingle_);
     makeFmt(13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_TEXT_ALIGNMENT_CENTER,
             DWRITE_PARAGRAPH_ALIGNMENT_CENTER, true, fmtButton_);
 }
@@ -496,17 +511,17 @@ void SettingsWindow::LayoutControls() noexcept
     const float rightColRight = cardRight - 14.0f;
     const float rightColW = rightColRight - rightColLeft;
 
-    controlRects_[static_cast<std::size_t>(ControlId::ChooseVideo)] = {rightColLeft, kCard1Top + 52.0f,
-                                                                       rightColRight, kCard1Top + 82.0f};
+    controlRects_[static_cast<std::size_t>(ControlId::ChooseVideo)] = {rightColLeft, kCard1Top + 82.0f,
+                                                                       rightColRight, kCard1Top + 114.0f};
     const float halfGap = 8.0f;
     const float halfW = (rightColW - halfGap) * 0.5f;
-    controlRects_[static_cast<std::size_t>(ControlId::PauseResume)] = {rightColLeft, kCard1Top + 90.0f,
-                                                                       rightColLeft + halfW, kCard1Top + 118.0f};
+    controlRects_[static_cast<std::size_t>(ControlId::PauseResume)] = {rightColLeft, kCard1Top + 122.0f,
+                                                                       rightColLeft + halfW, kCard1Top + 150.0f};
     controlRects_[static_cast<std::size_t>(ControlId::RemoveVideo)] = {
-        rightColLeft + halfW + halfGap, kCard1Top + 90.0f, rightColRight, kCard1Top + 118.0f};
+        rightColLeft + halfW + halfGap, kCard1Top + 122.0f, rightColRight, kCard1Top + 150.0f};
 
     // Card 2: Display scale dropdown
-    controlRects_[static_cast<std::size_t>(ControlId::ScaleDropdown)] = {cardRight - 216.0f, kCard2Top + 14.0f,
+    controlRects_[static_cast<std::size_t>(ControlId::ScaleDropdown)] = {cardRight - 220.0f, kCard2Top + 14.0f,
                                                                          cardRight - 14.0f, kCard2Top + 44.0f};
 
     // Card 3: Power & auto-pause checkboxes
@@ -521,14 +536,14 @@ void SettingsWindow::LayoutControls() noexcept
     controlRects_[static_cast<std::size_t>(ControlId::CheckAutostart)] = {cardLeft + 14.0f, kCard4Top + 10.0f,
                                                                           cardRight - 14.0f, kCard4Top + 38.0f};
     controlRects_[static_cast<std::size_t>(ControlId::LanguageDropdown)] = {
-        cardRight - 216.0f, kCard4Top + 44.0f, cardRight - 14.0f, kCard4Top + 72.0f};
+        cardRight - 220.0f, kCard4Top + 44.0f, cardRight - 14.0f, kCard4Top + 72.0f};
 
-    // Footer links (3 balanced clickable zones)
-    controlRects_[static_cast<std::size_t>(ControlId::LinkDataFolder)] = {72.0f, kFooterTop, 186.0f,
+    // Footer links (3 balanced clickable zones centered in 520 DIP client width)
+    controlRects_[static_cast<std::size_t>(ControlId::LinkDataFolder)] = {82.0f, kFooterTop, 196.0f,
                                                                           kFooterTop + 22.0f};
-    controlRects_[static_cast<std::size_t>(ControlId::LinkRestoreWallpaper)] = {196.0f, kFooterTop, 336.0f,
+    controlRects_[static_cast<std::size_t>(ControlId::LinkRestoreWallpaper)] = {206.0f, kFooterTop, 346.0f,
                                                                                 kFooterTop + 22.0f};
-    controlRects_[static_cast<std::size_t>(ControlId::LinkAbout)] = {346.0f, kFooterTop, 428.0f,
+    controlRects_[static_cast<std::size_t>(ControlId::LinkAbout)] = {356.0f, kFooterTop, 438.0f,
                                                                      kFooterTop + 22.0f};
 }
 
@@ -598,8 +613,9 @@ void SettingsWindow::DrawDropdown(ControlId id, const wchar_t* valueText) noexce
     const D2D1_RECT_F& r = controlRects_[static_cast<std::size_t>(id)];
     const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(r, kControlRadius, kControlRadius);
 
+    const bool isOpen = (openDropdown_ == id);
     D2D1_COLOR_F bg = theme_.controlBg;
-    if (pressed_ == id)
+    if (pressed_ == id || isOpen)
     {
         bg = theme_.controlPressedBg;
     }
@@ -613,7 +629,7 @@ void SettingsWindow::DrawDropdown(ControlId id, const wchar_t* valueText) noexce
     brush_->SetColor(theme_.controlBorder);
     rt_->DrawRoundedRectangle(rr, brush_.Get(), 1.0f);
 
-    if (focused_ == id)
+    if (focused_ == id || isOpen)
     {
         brush_->SetColor(theme_.accent);
         rt_->DrawRoundedRectangle(rr, brush_.Get(), 1.6f);
@@ -627,12 +643,20 @@ void SettingsWindow::DrawDropdown(ControlId id, const wchar_t* valueText) noexce
                        brush_.Get());
     }
 
-    // Crisp vector chevron (down arrow).
+    // Crisp vector chevron (flips upward while dropdown menu is open).
     const float cx = r.right - 14.0f;
     const float cy = (r.top + r.bottom) * 0.5f;
     brush_->SetColor(theme_.textSecondary);
-    rt_->DrawLine(D2D1::Point2F(cx - 4.0f, cy - 2.0f), D2D1::Point2F(cx, cy + 2.5f), brush_.Get(), 1.4f);
-    rt_->DrawLine(D2D1::Point2F(cx, cy + 2.5f), D2D1::Point2F(cx + 4.0f, cy - 2.0f), brush_.Get(), 1.4f);
+    if (isOpen)
+    {
+        rt_->DrawLine(D2D1::Point2F(cx - 4.0f, cy + 2.0f), D2D1::Point2F(cx, cy - 2.5f), brush_.Get(), 1.4f);
+        rt_->DrawLine(D2D1::Point2F(cx, cy - 2.5f), D2D1::Point2F(cx + 4.0f, cy + 2.0f), brush_.Get(), 1.4f);
+    }
+    else
+    {
+        rt_->DrawLine(D2D1::Point2F(cx - 4.0f, cy - 2.0f), D2D1::Point2F(cx, cy + 2.5f), brush_.Get(), 1.4f);
+        rt_->DrawLine(D2D1::Point2F(cx, cy + 2.5f), D2D1::Point2F(cx + 4.0f, cy - 2.0f), brush_.Get(), 1.4f);
+    }
 }
 
 void SettingsWindow::DrawCheckbox(ControlId id, const wchar_t* label, bool checked) noexcept
@@ -859,25 +883,32 @@ void SettingsWindow::Paint() noexcept
     brush_->SetColor(theme_.cardBorder);
     rt_->DrawRoundedRectangle(thumbRr, brush_.Get(), 1.0f);
 
-    // Video filename + metadata
+    // Video filename + metadata (top-aligned with generous vertical breathing room and strict clipping).
     const bool hasVideo = !state_.config.videoPath.empty();
     const float infoLeft = kThumbRect.right + 16.0f;
     const float infoRight = kClientWidthDip - kMargin - 14.0f;
+    const float titleTop = hasVideo ? (kCard1Top + 18.0f) : (kCard1Top + 14.0f);
+    const float subTop = hasVideo ? (kCard1Top + 45.0f) : (kCard1Top + 39.0f);
+    const float subBottom = hasVideo ? (kCard1Top + 65.0f) : (kCard1Top + 74.0f);
+
     brush_->SetColor(theme_.textPrimary);
-    if (fmtBodyBold_)
+    if (fmtCardTitle_)
     {
         const wchar_t* nameText = hasVideo ? state_.videoMeta.fileName.c_str()
                                            : i18n::Tr(lang, StringId::NoVideoTitle);
-        rt_->DrawTextW(nameText, static_cast<UINT32>(std::wcslen(nameText)), fmtBodyBold_.Get(),
-                       D2D1::RectF(infoLeft, kCard1Top + 12.0f, infoRight, kCard1Top + 32.0f), brush_.Get());
+        rt_->DrawTextW(nameText, static_cast<UINT32>(std::wcslen(nameText)), fmtCardTitle_.Get(),
+                       D2D1::RectF(infoLeft, titleTop, infoRight, titleTop + 21.0f), brush_.Get(),
+                       D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
     brush_->SetColor(theme_.textSecondary);
-    if (fmtSmall_)
+    IDWriteTextFormat* subFmt = hasVideo ? fmtSmallSingle_.Get() : fmtSmallWrap_.Get();
+    if (subFmt)
     {
         const std::wstring metaStr = hasVideo ? FormatVideoMetadataLine(state_.videoMeta, isPt)
                                               : std::wstring(i18n::Tr(lang, StringId::NoVideoSubtitle));
-        rt_->DrawTextW(metaStr.c_str(), static_cast<UINT32>(metaStr.size()), fmtSmall_.Get(),
-                       D2D1::RectF(infoLeft, kCard1Top + 30.0f, infoRight, kCard1Top + 48.0f), brush_.Get());
+        rt_->DrawTextW(metaStr.c_str(), static_cast<UINT32>(metaStr.size()), subFmt,
+                       D2D1::RectF(infoLeft, subTop, infoRight, subBottom), brush_.Get(),
+                       D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 
     DrawButton(ControlId::ChooseVideo, i18n::Tr(lang, StringId::BtnChooseVideo), /*primary=*/true, true);
@@ -920,7 +951,16 @@ void SettingsWindow::Paint() noexcept
     wchar_t monLine[128]{};
     if (state_.monitorCount <= 1)
     {
-        (void)::StringCchCopyW(monLine, ARRAYSIZE(monLine), i18n::Tr(lang, StringId::MonitorsLoopSingle));
+        if (state_.primaryMonitorWidth > 0 && state_.primaryMonitorHeight > 0)
+        {
+            (void)::StringCchPrintfW(monLine, ARRAYSIZE(monLine), L"%s \x00B7 %ld\x00D7%ld",
+                                     i18n::Tr(lang, StringId::MonitorsLoopSingle),
+                                     state_.primaryMonitorWidth, state_.primaryMonitorHeight);
+        }
+        else
+        {
+            (void)::StringCchCopyW(monLine, ARRAYSIZE(monLine), i18n::Tr(lang, StringId::MonitorsLoopSingle));
+        }
     }
     else
     {
@@ -991,9 +1031,9 @@ void SettingsWindow::Paint() noexcept
     if (fmtSmall_)
     {
         (void)fmtSmall_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-        rt_->DrawTextW(L"\x00B7", 1, fmtSmall_.Get(), D2D1::RectF(186.0f, kFooterTop, 196.0f, kFooterTop + 22.0f),
+        rt_->DrawTextW(L"\x00B7", 1, fmtSmall_.Get(), D2D1::RectF(196.0f, kFooterTop, 206.0f, kFooterTop + 22.0f),
                        brush_.Get());
-        rt_->DrawTextW(L"\x00B7", 1, fmtSmall_.Get(), D2D1::RectF(336.0f, kFooterTop, 346.0f, kFooterTop + 22.0f),
+        rt_->DrawTextW(L"\x00B7", 1, fmtSmall_.Get(), D2D1::RectF(346.0f, kFooterTop, 356.0f, kFooterTop + 22.0f),
                        brush_.Get());
         (void)fmtSmall_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
     }
@@ -1106,6 +1146,68 @@ void SettingsWindow::ActivateControl(ControlId id) noexcept
     }
 }
 
+UINT SettingsWindow::TrackDropdownMenu(ControlId id, HMENU menu) noexcept
+{
+    if (!menu || !hwnd_)
+    {
+        return 0;
+    }
+
+    const D2D1_RECT_F& r = controlRects_[static_cast<std::size_t>(id)];
+    POINT pt{::MulDiv(static_cast<int>(r.left), static_cast<int>(dpi_), 96),
+             ::MulDiv(static_cast<int>(r.bottom + 2.0f), static_cast<int>(dpi_), 96)};
+    ::ClientToScreen(hwnd_.Get(), &pt);
+
+    openDropdown_ = id;
+    suppressDropdownClick_ = ControlId::None;
+    ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
+    ::UpdateWindow(hwnd_.Get());
+
+    const UINT chosen = static_cast<UINT>(
+        ::TrackPopupMenuEx(menu, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_NONOTIFY, pt.x, pt.y,
+                           hwnd_.Get(), nullptr));
+
+    openDropdown_ = ControlId::None;
+
+    if (chosen == 0)
+    {
+        // When the user clicks the dropdown header itself to close an open popup menu,
+        // user32 exits TrackPopupMenuEx while leaving WM_LBUTTONDOWN in our message queue.
+        // Consume that click so the dropdown closes cleanly without flickering or reopening.
+        bool consumedQueued = false;
+        MSG queued{};
+        if (::PeekMessageW(&queued, hwnd_.Get(), WM_LBUTTONDOWN, WM_LBUTTONDOWN, PM_NOREMOVE))
+        {
+            const float qx =
+                static_cast<float>(static_cast<short>(LOWORD(queued.lParam))) * 96.0f / static_cast<float>(dpi_);
+            const float qy =
+                static_cast<float>(static_cast<short>(HIWORD(queued.lParam))) * 96.0f / static_cast<float>(dpi_);
+            if (HitTest(qx, qy) == id)
+            {
+                (void)::PeekMessageW(&queued, hwnd_.Get(), WM_LBUTTONDOWN, WM_LBUTTONDOWN, PM_REMOVE);
+                consumedQueued = true;
+            }
+        }
+        if (!consumedQueued)
+        {
+            POINT cur{};
+            if (::GetCursorPos(&cur) && ::ScreenToClient(hwnd_.Get(), &cur))
+            {
+                const float cx = static_cast<float>(cur.x) * 96.0f / static_cast<float>(dpi_);
+                const float cy = static_cast<float>(cur.y) * 96.0f / static_cast<float>(dpi_);
+                if ((::GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0 && HitTest(cx, cy) == id)
+                {
+                    suppressDropdownClick_ = id;
+                    suppressDropdownUntilTick_ = ::GetTickCount64() + 300;
+                }
+            }
+        }
+    }
+
+    ::InvalidateRect(hwnd_.Get(), nullptr, FALSE);
+    return chosen;
+}
+
 void SettingsWindow::ShowScaleMenu() noexcept
 {
     using i18n::StringId;
@@ -1125,14 +1227,7 @@ void SettingsWindow::ShowScaleMenu() noexcept
     addItem(3, StringId::ScaleStretch, render::ScaleMode::Stretch);
     addItem(4, StringId::ScaleCenter, render::ScaleMode::Center);
 
-    const D2D1_RECT_F& r = controlRects_[static_cast<std::size_t>(ControlId::ScaleDropdown)];
-    POINT pt{::MulDiv(static_cast<int>(r.left), static_cast<int>(dpi_), 96),
-             ::MulDiv(static_cast<int>(r.bottom + 2.0f), static_cast<int>(dpi_), 96)};
-    ::ClientToScreen(hwnd_.Get(), &pt);
-
-    const UINT chosen = static_cast<UINT>(
-        ::TrackPopupMenuEx(menu.Get(), TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_NONOTIFY, pt.x,
-                           pt.y, hwnd_.Get(), nullptr));
+    const UINT chosen = TrackDropdownMenu(ControlId::ScaleDropdown, menu.Get());
     if (chosen >= 1 && chosen <= 4 && callbacks_.onScaleModeChanged)
     {
         constexpr render::ScaleMode kModes[] = {render::ScaleMode::Fill, render::ScaleMode::Fit,
@@ -1159,14 +1254,7 @@ void SettingsWindow::ShowLanguageMenu() noexcept
     addItem(2, StringId::LangPtBr, i18n::Language::PtBr);
     addItem(3, StringId::LangEnUs, i18n::Language::EnUs);
 
-    const D2D1_RECT_F& r = controlRects_[static_cast<std::size_t>(ControlId::LanguageDropdown)];
-    POINT pt{::MulDiv(static_cast<int>(r.left), static_cast<int>(dpi_), 96),
-             ::MulDiv(static_cast<int>(r.bottom + 2.0f), static_cast<int>(dpi_), 96)};
-    ::ClientToScreen(hwnd_.Get(), &pt);
-
-    const UINT chosen = static_cast<UINT>(
-        ::TrackPopupMenuEx(menu.Get(), TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_NONOTIFY, pt.x,
-                           pt.y, hwnd_.Get(), nullptr));
+    const UINT chosen = TrackDropdownMenu(ControlId::LanguageDropdown, menu.Get());
     if (chosen >= 1 && chosen <= 3 && callbacks_.onLanguageChanged)
     {
         constexpr i18n::Language kLangs[] = {i18n::Language::Auto, i18n::Language::PtBr, i18n::Language::EnUs};
@@ -1322,9 +1410,22 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
 
     case WM_LBUTTONDOWN:
     {
+        if (openDropdown_ != ControlId::None)
+        {
+            return 0;
+        }
         const float dipX = static_cast<float>(static_cast<short>(LOWORD(lParam))) * 96.0f / static_cast<float>(dpi_);
         const float dipY = static_cast<float>(static_cast<short>(HIWORD(lParam))) * 96.0f / static_cast<float>(dpi_);
         const ControlId hit = HitTest(dipX, dipY);
+        if (hit != ControlId::None && hit == suppressDropdownClick_ &&
+            ::GetTickCount64() <= suppressDropdownUntilTick_)
+        {
+            suppressDropdownClick_ = ControlId::None;
+            pressed_ = ControlId::None;
+            ::InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        suppressDropdownClick_ = ControlId::None;
         pressed_ = hit;
         focused_ = hit;
         if (hit != ControlId::None)
@@ -1343,11 +1444,16 @@ LRESULT SettingsWindow::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         {
             ::ReleaseCapture();
         }
+        if (wasPressed == ControlId::None)
+        {
+            suppressDropdownClick_ = ControlId::None;
+            return 0;
+        }
         const float dipX = static_cast<float>(static_cast<short>(LOWORD(lParam))) * 96.0f / static_cast<float>(dpi_);
         const float dipY = static_cast<float>(static_cast<short>(HIWORD(lParam))) * 96.0f / static_cast<float>(dpi_);
         const ControlId hit = HitTest(dipX, dipY);
         ::InvalidateRect(hwnd, nullptr, FALSE);
-        if (wasPressed != ControlId::None && hit == wasPressed)
+        if (hit == wasPressed)
         {
             ActivateControl(hit);
         }

@@ -21,8 +21,8 @@ namespace ipotyva::ui
 namespace
 {
 
-constexpr std::uint32_t kMaxThumbWidth = 352;
-constexpr std::uint32_t kMaxThumbHeight = 198;
+constexpr std::uint32_t kMaxThumbWidth = 384;
+constexpr std::uint32_t kMaxThumbHeight = 216;
 
 struct ModuleTraits
 {
@@ -180,6 +180,18 @@ VideoMetadata ExtractVideoMetadataAndThumbnail(std::wstring_view filePath)
                     meta.width = w;
                     meta.height = h;
                 }
+                // Prefer display aperture when present so macroblock-padded streams (e.g. 1920x1088)
+                // report their exact visible resolution (1920x1080).
+                MFVideoArea aperture{};
+                UINT32 apertureSize = 0;
+                if (SUCCEEDED(nativeType->GetBlob(MF_MT_MINIMUM_DISPLAY_APERTURE,
+                                                  reinterpret_cast<UINT8*>(&aperture), sizeof(aperture),
+                                                  &apertureSize)) &&
+                    apertureSize == sizeof(aperture) && aperture.Area.cx > 0 && aperture.Area.cy > 0)
+                {
+                    meta.width = static_cast<std::uint32_t>(aperture.Area.cx);
+                    meta.height = static_cast<std::uint32_t>(aperture.Area.cy);
+                }
                 UINT32 num = 0;
                 UINT32 den = 0;
                 if (SUCCEEDED(::MFGetAttributeRatio(nativeType.Get(), MF_MT_FRAME_RATE, &num, &den)) && den > 0)
@@ -204,10 +216,21 @@ VideoMetadata ExtractVideoMetadataAndThumbnail(std::wstring_view filePath)
                         static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), nullptr, outType.Get())))
                 {
                     Microsoft::WRL::ComPtr<IMFMediaType> actualType;
-                    std::int32_t stride = static_cast<std::int32_t>(meta.width * 4);
+                    std::uint32_t bufW = meta.width;
+                    std::uint32_t bufH = meta.height;
+                    std::int32_t stride = static_cast<std::int32_t>(bufW * 4);
                     if (SUCCEEDED(reader->GetCurrentMediaType(
                             static_cast<DWORD>(MF_SOURCE_READER_FIRST_VIDEO_STREAM), &actualType)))
                     {
+                        UINT32 aw = 0;
+                        UINT32 ah = 0;
+                        if (SUCCEEDED(::MFGetAttributeSize(actualType.Get(), MF_MT_FRAME_SIZE, &aw, &ah)) &&
+                            aw > 0 && ah > 0)
+                        {
+                            bufW = (std::min)(meta.width, aw);
+                            bufH = (std::min)(meta.height, ah);
+                            stride = static_cast<std::int32_t>(aw * 4);
+                        }
                         UINT32 rawStride = 0;
                         if (SUCCEEDED(actualType->GetUINT32(MF_MT_DEFAULT_STRIDE, &rawStride)))
                         {
@@ -243,11 +266,11 @@ VideoMetadata ExtractVideoMetadataAndThumbnail(std::wstring_view filePath)
                             DWORD curLen = 0;
                             if (SUCCEEDED(buf->Lock(&data, &maxLen, &curLen)))
                             {
-                                const std::size_t required =
-                                    static_cast<std::size_t>(std::abs(stride)) * meta.height;
-                                if (data && curLen >= required)
+                                const std::size_t absStride = static_cast<std::size_t>(std::abs(stride));
+                                const std::size_t required = absStride * bufH;
+                                if (data && absStride >= static_cast<std::size_t>(bufW) * 4 && curLen >= required)
                                 {
-                                    DownsampleBgra(data, meta.width, meta.height, stride, meta.thumbWidth,
+                                    DownsampleBgra(data, bufW, bufH, stride, meta.thumbWidth,
                                                    meta.thumbHeight, meta.thumbBgra);
                                 }
                                 (void)buf->Unlock();
