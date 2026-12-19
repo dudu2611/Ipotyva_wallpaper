@@ -38,6 +38,8 @@ int App::Run(HINSTANCE instance, const AppOptions& options) noexcept
     desktopHost_.SetExternalRenderer(hasVideo);
 
     IPO_LOG_INFO(L"Ipotyva started (mode=%s)", hasVideo ? L"video" : L"m1-solid");
+
+    playbackPolicy_.Initialize(hostWindow_.Get(), options_.policyConfig, &App::OnPolicyStateChanged, this);
     AttachDesktop();
 
     if (hasVideo)
@@ -45,6 +47,7 @@ int App::Run(HINSTANCE instance, const AppOptions& options) noexcept
         if (videoRenderer_.Start(desktopHost_.ActiveSurfaces()))
         {
             videoRenderer_.SetScaleMode(options_.scaleMode);
+            videoRenderer_.SetPaused(playbackPolicy_.ShouldPause());
             videoRenderer_.LoadVideo(options_.videoPath);
         }
         else
@@ -64,6 +67,7 @@ int App::Run(HINSTANCE instance, const AppOptions& options) noexcept
         if (result == -1)
         {
             IPO_LOG_ERROR(L"GetMessageW failed (error %lu)", ::GetLastError());
+            playbackPolicy_.Shutdown();
             videoRenderer_.Stop();
             desktopHost_.Detach();
             return 2;
@@ -72,7 +76,8 @@ int App::Run(HINSTANCE instance, const AppOptions& options) noexcept
         ::DispatchMessageW(&msg);
     }
 
-    // Always release DXGI swap chains BEFORE destroying desktop surface HWNDs.
+    // Release hooks & DXGI swap chains BEFORE destroying desktop surface HWNDs.
+    playbackPolicy_.Shutdown();
     videoRenderer_.Stop();
     desktopHost_.Detach();
     IPO_LOG_INFO(L"Ipotyva exiting");
@@ -93,7 +98,7 @@ bool App::CreateHostWindow(HINSTANCE instance) noexcept
     }
 
     // Hidden *top-level* window (not HWND_MESSAGE): message-only windows do not receive
-    // broadcasts such as TaskbarCreated, WM_DISPLAYCHANGE, WM_DPICHANGED or WM_SETTINGCHANGE.
+    // broadcasts such as TaskbarCreated, WM_DISPLAYCHANGE, WM_POWERBROADCAST or SHELLHOOK.
     const HWND hwnd = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kHostWindowClass, kAppName, WS_POPUP,
                                         0, 0, 0, 0, nullptr, nullptr, instance, this);
     if (!hwnd)
@@ -129,12 +134,30 @@ LRESULT CALLBACK App::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
     return ::DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
+void App::OnPolicyStateChanged(void* context, policy::PauseReason reason) noexcept
+{
+    auto* self = static_cast<App*>(context);
+    if (!self)
+    {
+        return;
+    }
+    if (self->videoRenderer_.IsRunning())
+    {
+        self->videoRenderer_.SetPaused(reason != policy::PauseReason::None);
+    }
+}
+
 LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept
 {
     if (msg == msgTaskbarCreated_ && msgTaskbarCreated_ != 0)
     {
         OnExplorerRestarted();
         return 0;
+    }
+
+    if (playbackPolicy_.HandleWindowMessage(hwnd, msg, wParam, lParam))
+    {
+        return (msg == WM_POWERBROADCAST) ? TRUE : 0;
     }
 
     switch (msg)
@@ -147,15 +170,21 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
         OnDesktopDetached();
         return 0;
 
+    case kMsgTogglePause:
+        playbackPolicy_.ToggleUserPaused();
+        return 0;
+
     case WM_DISPLAYCHANGE:
         IPO_LOG_INFO(L"Display configuration changed (WM_DISPLAYCHANGE)");
         ReconcileDisplays(/*forceVerify=*/false);
+        playbackPolicy_.OnDisplayChanged();
         ScheduleVerify();
         return 0;
 
     case WM_DPICHANGED:
         IPO_LOG_INFO(L"Per-monitor DPI changed (WM_DPICHANGED: %u DPI)", HIWORD(wParam));
         ReconcileDisplays(/*forceVerify=*/false);
+        playbackPolicy_.OnDisplayChanged();
         ScheduleVerify();
         return 0;
 
@@ -184,6 +213,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
         if (wParam)
         {
             IPO_LOG_INFO(L"Session ending; restoring desktop");
+            playbackPolicy_.Shutdown();
             videoRenderer_.Stop();
             desktopHost_.Detach();
         }
@@ -196,6 +226,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
     case WM_DESTROY:
         ::KillTimer(hwnd, kTimerReattach);
         ::KillTimer(hwnd, kTimerVerify);
+        playbackPolicy_.Shutdown();
         videoRenderer_.Stop();
         desktopHost_.Detach();
         ::PostQuitMessage(0);
@@ -347,6 +378,7 @@ void App::OnExplorerRestarted() noexcept
 {
     // M5 will also call TrayIcon::Recreate() here.
     IPO_LOG_INFO(L"Explorer restarted (TaskbarCreated)");
+    playbackPolicy_.OnExplorerRestarted();
     ScheduleReattach(/*resetBackoff=*/true);
 }
 

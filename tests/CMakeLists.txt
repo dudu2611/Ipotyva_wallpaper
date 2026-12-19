@@ -1,6 +1,7 @@
 add_executable(ipotyva_tests
     DesktopTopologyTests.cpp
     MonitorManagerTests.cpp
+    PlaybackPolicyTests.cpp
     ScaleLayoutTests.cpp
     TestFramework.h
     TestMain.cpp

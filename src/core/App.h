@@ -2,12 +2,13 @@
 // Copyright (C) 2026 Ipotyva contributors
 //
 // Application lifecycle: owns the hidden host window, MonitorManager state, DesktopHost,
-// VideoRenderer, and UI message loop.
-// Later milestones plug PlaybackPolicy, Config, SettingsWindow and TrayIcon here.
+// VideoRenderer, PlaybackPolicy, and UI message loop.
+// Later milestones plug Config, SettingsWindow, i18n and TrayIcon here.
 #pragma once
 
 #include "desktop/DesktopHost.h"
 #include "display/MonitorManager.h"
+#include "policy/PlaybackPolicy.h"
 #include "render/ScaleLayout.h"
 #include "render/VideoRenderer.h"
 #include "util/UniqueHandle.h"
@@ -25,6 +26,7 @@ struct AppOptions
 {
     std::wstring videoPath;
     render::ScaleMode scaleMode = render::ScaleMode::Fill;
+    policy::PolicyConfig policyConfig{};
 };
 
 class App
@@ -41,6 +43,7 @@ private:
     bool CreateHostWindow(HINSTANCE instance) noexcept;
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept;
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept;
+    static void OnPolicyStateChanged(void* context, policy::PauseReason reason) noexcept;
 
     void AttachDesktop() noexcept;
     void ReconcileDisplays(bool forceVerify) noexcept;
@@ -58,6 +61,7 @@ private:
     std::vector<display::MonitorInfo> monitors_;
     desktop::DesktopHost desktopHost_;
     render::VideoRenderer videoRenderer_;
+    policy::PlaybackPolicy playbackPolicy_;
     UINT msgTaskbarCreated_ = 0;
     std::size_t reattachAttempt_ = 0;
 };
