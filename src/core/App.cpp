@@ -42,7 +42,7 @@ int App::Run(HINSTANCE instance, const AppOptions& options) noexcept
 
     if (hasVideo)
     {
-        if (videoRenderer_.Start(desktopHost_.SurfaceHwnd(), desktopHost_.IsLayeredSurface()))
+        if (videoRenderer_.Start(desktopHost_.ActiveSurfaces()))
         {
             videoRenderer_.SetScaleMode(options_.scaleMode);
             videoRenderer_.LoadVideo(options_.videoPath);
@@ -72,7 +72,7 @@ int App::Run(HINSTANCE instance, const AppOptions& options) noexcept
         ::DispatchMessageW(&msg);
     }
 
-    // Always release DXGI swap chain BEFORE destroying the desktop surface HWND.
+    // Always release DXGI swap chains BEFORE destroying desktop surface HWNDs.
     videoRenderer_.Stop();
     desktopHost_.Detach();
     IPO_LOG_INFO(L"Ipotyva exiting");
@@ -93,7 +93,7 @@ bool App::CreateHostWindow(HINSTANCE instance) noexcept
     }
 
     // Hidden *top-level* window (not HWND_MESSAGE): message-only windows do not receive
-    // broadcasts such as TaskbarCreated, WM_DISPLAYCHANGE or WM_SETTINGCHANGE.
+    // broadcasts such as TaskbarCreated, WM_DISPLAYCHANGE, WM_DPICHANGED or WM_SETTINGCHANGE.
     const HWND hwnd = ::CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kHostWindowClass, kAppName, WS_POPUP,
                                         0, 0, 0, 0, nullptr, nullptr, instance, this);
     if (!hwnd)
@@ -148,21 +148,19 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
         return 0;
 
     case WM_DISPLAYCHANGE:
-    {
-        IPO_LOG_INFO(L"Display configuration changed");
-        desktopHost_.UpdateBounds();
-        UINT w = 0;
-        UINT h = 0;
-        if (videoRenderer_.IsRunning() && desktopHost_.QuerySurfaceSize(w, h))
-        {
-            videoRenderer_.NotifyResize(w, h);
-        }
+        IPO_LOG_INFO(L"Display configuration changed (WM_DISPLAYCHANGE)");
+        ReconcileDisplays(/*forceVerify=*/false);
         ScheduleVerify();
         return 0;
-    }
+
+    case WM_DPICHANGED:
+        IPO_LOG_INFO(L"Per-monitor DPI changed (WM_DPICHANGED: %u DPI)", HIWORD(wParam));
+        ReconcileDisplays(/*forceVerify=*/false);
+        ScheduleVerify();
+        return 0;
 
     case WM_SETTINGCHANGE:
-        // Debounce bursts (theme / wallpaper slideshow / taskbar changes) into one health check.
+        // Debounce bursts (theme / wallpaper slideshow / taskbar / DPI changes) into one check.
         ScheduleVerify();
         return 0;
 
@@ -217,11 +215,25 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
 
 void App::AttachDesktop() noexcept
 {
-    const HWND previousSurface = desktopHost_.SurfaceHwnd();
-    const bool attached = desktopHost_.Attach(instance_, hostWindow_.Get(), kMsgDesktopDetached);
-    if (desktopHost_.SurfaceHwnd() != previousSurface)
+    // If renderer is already running, release old swap chains before full Detach/Attach.
+    if (videoRenderer_.IsRunning())
     {
-        SyncRendererSurface();
+        videoRenderer_.SyncSurfaces({}, /*waitForCompletion=*/true);
+    }
+
+    try
+    {
+        monitors_ = display::EnumerateMonitors();
+    }
+    catch (...)
+    {
+        monitors_.clear();
+    }
+
+    const bool attached = desktopHost_.Attach(instance_, hostWindow_.Get(), kMsgDesktopDetached, monitors_);
+    if (videoRenderer_.IsRunning())
+    {
+        videoRenderer_.SyncSurfaces(desktopHost_.ActiveSurfaces(), /*waitForCompletion=*/false);
     }
 
     if (attached)
@@ -238,11 +250,48 @@ void App::AttachDesktop() noexcept
     }
 }
 
-void App::SyncRendererSurface() noexcept
+void App::ReconcileDisplays(bool forceVerify) noexcept
 {
+    std::vector<display::MonitorInfo> current;
+    try
+    {
+        current = display::EnumerateMonitors();
+    }
+    catch (...)
+    {
+        return;
+    }
+
+    const display::MonitorDiff diff = display::DiffMonitors(monitors_, current);
+    if (diff.HasChanges())
+    {
+        IPO_LOG_INFO(L"Monitor diff: +%zu added, ~%zu updated, -%zu removed (total=%zu)", diff.added.size(),
+                     diff.updated.size(), diff.removed.size(), current.size());
+    }
+    else if (!forceVerify)
+    {
+        return;
+    }
+
+    monitors_ = std::move(current);
+
+    std::vector<util::UniqueWindow> retired;
+    const bool healthy =
+        forceVerify ? desktopHost_.VerifyAndRepair(instance_, hostWindow_.Get(), kMsgDesktopDetached,
+                                                   monitors_, retired)
+                    : desktopHost_.ReconcileMonitors(instance_, hostWindow_.Get(), kMsgDesktopDetached,
+                                                     monitors_, retired);
+
+    // Release swap chains for any removed/replaced surfaces BEFORE destroying their HWNDs.
     if (videoRenderer_.IsRunning())
     {
-        videoRenderer_.NotifySurfaceChanged(desktopHost_.SurfaceHwnd(), desktopHost_.IsLayeredSurface());
+        videoRenderer_.SyncSurfaces(desktopHost_.ActiveSurfaces(), /*waitForCompletion=*/!retired.empty());
+    }
+    desktopHost_.FinalizeRetiredSurfaces(retired);
+
+    if (!healthy)
+    {
+        ScheduleReattach(/*resetBackoff=*/false);
     }
 }
 
@@ -291,27 +340,7 @@ void App::OnVerifyTimer() noexcept
     {
         ::KillTimer(hostWindow_.Get(), kTimerVerify);
     }
-
-    const HWND before = desktopHost_.SurfaceHwnd();
-    const bool healthy = desktopHost_.VerifyAndRepair(instance_, hostWindow_.Get(), kMsgDesktopDetached);
-    if (desktopHost_.SurfaceHwnd() != before)
-    {
-        SyncRendererSurface();
-    }
-    else if (videoRenderer_.IsRunning())
-    {
-        UINT w = 0;
-        UINT h = 0;
-        if (desktopHost_.QuerySurfaceSize(w, h))
-        {
-            videoRenderer_.NotifyResize(w, h);
-        }
-    }
-
-    if (!healthy)
-    {
-        ScheduleReattach(/*resetBackoff=*/false);
-    }
+    ReconcileDisplays(/*forceVerify=*/true);
 }
 
 void App::OnExplorerRestarted() noexcept
@@ -326,7 +355,7 @@ void App::OnDesktopDetached() noexcept
     IPO_LOG_WARN(L"Desktop surface detached unexpectedly; scheduling recovery");
     if (videoRenderer_.IsRunning())
     {
-        videoRenderer_.NotifySurfaceChanged(nullptr, false);
+        videoRenderer_.SyncSurfaces({}, /*waitForCompletion=*/true);
     }
     ScheduleReattach(/*resetBackoff=*/true);
 }

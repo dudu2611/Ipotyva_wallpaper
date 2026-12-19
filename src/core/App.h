@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ipotyva contributors
 //
-// Application lifecycle: owns the hidden host window, DesktopHost, VideoRenderer, and UI message loop.
-// Later milestones plug MonitorManager, PlaybackPolicy, Config, SettingsWindow and TrayIcon here.
+// Application lifecycle: owns the hidden host window, MonitorManager state, DesktopHost,
+// VideoRenderer, and UI message loop.
+// Later milestones plug PlaybackPolicy, Config, SettingsWindow and TrayIcon here.
 #pragma once
 
 #include "desktop/DesktopHost.h"
+#include "display/MonitorManager.h"
 #include "render/ScaleLayout.h"
 #include "render/VideoRenderer.h"
 #include "util/UniqueHandle.h"
@@ -14,6 +16,7 @@
 
 #include <cstddef>
 #include <string>
+#include <vector>
 
 namespace ipotyva::core
 {
@@ -40,7 +43,7 @@ private:
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept;
 
     void AttachDesktop() noexcept;
-    void SyncRendererSurface() noexcept;
+    void ReconcileDisplays(bool forceVerify) noexcept;
     void ScheduleReattach(bool resetBackoff) noexcept;
     void ScheduleVerify() noexcept;
     void OnReattachTimer() noexcept;
@@ -52,6 +55,7 @@ private:
     HINSTANCE instance_ = nullptr;
     AppOptions options_{};
     util::UniqueWindow hostWindow_;
+    std::vector<display::MonitorInfo> monitors_;
     desktop::DesktopHost desktopHost_;
     render::VideoRenderer videoRenderer_;
     UINT msgTaskbarCreated_ = 0;

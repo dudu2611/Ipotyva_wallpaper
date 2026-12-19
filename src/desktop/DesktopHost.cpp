@@ -11,18 +11,8 @@ namespace
 {
 
 // M1 visual verification color: Ipotyva Verde-Mata escuro (#1D755C).
-// Replaced by Direct3D 11 swap chain rendering in M2.
+// Replaced by Direct3D 11 swap chain rendering in M2+.
 constexpr COLORREF kM1SolidColor = RGB(29, 117, 92);
-
-RECT GetVirtualScreenRect() noexcept
-{
-    RECT r{};
-    r.left = ::GetSystemMetrics(SM_XVIRTUALSCREEN);
-    r.top = ::GetSystemMetrics(SM_YVIRTUALSCREEN);
-    r.right = r.left + ::GetSystemMetrics(SM_CXVIRTUALSCREEN);
-    r.bottom = r.top + ::GetSystemMetrics(SM_CYVIRTUALSCREEN);
-    return r;
-}
 
 } // namespace
 
@@ -31,12 +21,14 @@ DesktopHost::~DesktopHost()
     Detach();
 }
 
-bool DesktopHost::Attach(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpectedDetach) noexcept
+bool DesktopHost::Attach(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpectedDetach,
+                         const std::vector<display::MonitorInfo>& monitors) noexcept
 {
     Detach();
 
     notifyHwnd_ = notifyHwnd;
     msgUnexpectedDetach_ = msgUnexpectedDetach;
+    unexpectedDetachNotified_ = false;
 
     if (!EnsureClassRegistered(instance))
     {
@@ -51,95 +43,73 @@ bool DesktopHost::Attach(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpected
     const DesktopSnapshot snapshot = CaptureDesktopSnapshot(/*triggerSplit=*/true);
     target_ = ResolveAttachTarget(snapshot);
 
-    IPO_LOG_INFO(L"Desktop topology detected: %s (Progman=0x%p, parent=0x%p, insertAfter=0x%p, virtual=%ldx%ld @ %ld,%ld)",
+    IPO_LOG_INFO(L"Desktop topology detected: %s (Progman=0x%p, parent=0x%p, insertAfter=0x%p, monitors=%zu)",
                  TopologyName(target_.kind), static_cast<void*>(snapshot.progman),
-                 static_cast<void*>(target_.parent), static_cast<void*>(target_.insertAfter),
-                 snapshot.virtualScreen.right - snapshot.virtualScreen.left,
-                 snapshot.virtualScreen.bottom - snapshot.virtualScreen.top,
-                 snapshot.virtualScreen.left, snapshot.virtualScreen.top);
+                 static_cast<void*>(target_.parent), static_cast<void*>(target_.insertAfter), monitors.size());
 
-    DWORD exStyle = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-    if (target_.needsLayeredChild)
+    if (monitors.empty())
     {
-        exStyle |= WS_EX_LAYERED;
-    }
-
-    // Create as an invisible popup first; switch to WS_CHILD before SetParent per Win32 contract.
-    const HWND hwnd = ::CreateWindowExW(exStyle, core::kWallpaperSurfaceClass, L"",
-                                        WS_POPUP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, 0, 0, nullptr,
-                                        nullptr, instance, this);
-    if (!hwnd)
-    {
-        IPO_LOG_ERROR(L"CreateWindowExW(WallpaperSurface) failed (error %lu)", ::GetLastError());
-        target_ = {};
+        IPO_LOG_WARN(L"No active monitors reported; waiting for display arrival");
         return false;
     }
 
-    if (target_.needsLayeredChild)
+    const POINT parentOrigin = QueryParentOrigin();
+    HWND prevAnchor = (target_.kind == TopologyKind::RaisedProgman) ? target_.insertAfter : nullptr;
+
+    try
     {
-        // Opaque layered child surface so DWM composites us inside WS_EX_NOREDIRECTIONBITMAP Progman.
-        // When an external GPU renderer (M2+) owns presentation, start at alpha 0 so the first
-        // decoded video frame cross-fades smoothly (240 ms) from the user's original wallpaper.
-        const BYTE initialAlpha = externalRenderer_ ? 0 : 255;
-        if (!::SetLayeredWindowAttributes(hwnd, 0, initialAlpha, LWA_ALPHA))
-        {
-            IPO_LOG_WARN(L"SetLayeredWindowAttributes failed (error %lu)", ::GetLastError());
-        }
+        surfaces_.reserve(monitors.size());
+    }
+    catch (...)
+    {
+        return false;
     }
 
-    if (target_.parent != nullptr)
+    for (const auto& mon : monitors)
     {
-        LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
-        style &= ~static_cast<LONG_PTR>(WS_POPUP);
-        style |= static_cast<LONG_PTR>(WS_CHILD);
-        ::SetWindowLongPtrW(hwnd, GWL_STYLE, style);
-
-        ::SetLastError(0);
-        const HWND prevParent = ::SetParent(hwnd, target_.parent);
-        if (!prevParent && ::GetLastError() != 0)
+        MonitorSurface surface{};
+        if (!CreateSurfaceForMonitor(instance, mon, parentOrigin, prevAnchor, surface))
         {
-            IPO_LOG_ERROR(L"SetParent(0x%p -> 0x%p) failed (error %lu)", static_cast<void*>(hwnd),
-                          static_cast<void*>(target_.parent), ::GetLastError());
             Detach();
             return false;
         }
-
-        if (::GetParent(hwnd) != target_.parent)
+        if (target_.kind == TopologyKind::RaisedProgman)
         {
-            IPO_LOG_ERROR(L"SetParent verification failed (expected 0x%p, got 0x%p)",
-                          static_cast<void*>(target_.parent), static_cast<void*>(::GetParent(hwnd)));
+            prevAnchor = surface.hwnd.Get();
+        }
+        try
+        {
+            surfaces_.push_back(std::move(surface));
+        }
+        catch (...)
+        {
             Detach();
             return false;
         }
     }
 
-    if (!ApplyGeometry(snapshot.virtualScreen))
-    {
-        Detach();
-        return false;
-    }
-
-    ::InvalidateRect(hwnd, nullptr, FALSE);
     return IsRealDesktopAttached();
 }
 
 void DesktopHost::Detach() noexcept
 {
     const HWND oldParent = target_.parent;
-    const HWND oldSurface = surface_.Get();
 
-    if (oldSurface && ::IsWindow(oldSurface))
+    detaching_ = true;
+    for (auto& s : surfaces_)
     {
-        detaching_ = true;
-        ::ShowWindow(oldSurface, SW_HIDE);
-        surface_.Reset();
-        detaching_ = false;
+        if (s.hwnd && ::IsWindow(s.hwnd.Get()))
+        {
+            ::ShowWindow(s.hwnd.Get(), SW_HIDE);
+            s.hwnd.Reset();
+        }
+        else
+        {
+            (void)s.hwnd.Release();
+        }
     }
-    else
-    {
-        (void)surface_.Release();
-    }
-
+    surfaces_.clear();
+    detaching_ = false;
     target_ = {};
 
     // Ask the desktop host to repaint the untouched original wallpaper (never mutating Spotlight/Slideshow).
@@ -150,85 +120,244 @@ void DesktopHost::Detach() noexcept
     }
 }
 
-bool DesktopHost::VerifyAndRepair(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpectedDetach) noexcept
+bool DesktopHost::ReconcileMonitors(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpectedDetach,
+                                    const std::vector<display::MonitorInfo>& monitors,
+                                    std::vector<util::UniqueWindow>& retiredOut) noexcept
 {
-    // If we are in fallback mode, check whether Explorer has recovered and a real host exists.
-    if (target_.kind == TopologyKind::FallbackBottom || !IsAttached())
+    notifyHwnd_ = notifyHwnd;
+    msgUnexpectedDetach_ = msgUnexpectedDetach;
+
+    // If desktop host is unhealthy, unattached, or in FallbackBottom, perform a full re-attach
+    // while deferring destruction of old HWNDs until caller drops their swap chains.
+    if (!IsParentHealthy() || target_.kind == TopologyKind::FallbackBottom ||
+        target_.kind == TopologyKind::None)
     {
-        return Attach(instance, notifyHwnd, msgUnexpectedDetach);
+        RetireAllSurfaces(retiredOut);
+        target_ = {};
+        return Attach(instance, notifyHwnd, msgUnexpectedDetach, monitors);
     }
 
-    // Verify parent and Z-order anchor are still alive and unchanged.
-    if (target_.parent != nullptr && (!::IsWindow(target_.parent) || ::GetParent(surface_.Get()) != target_.parent))
+    if (monitors.empty())
     {
-        IPO_LOG_WARN(L"Desktop parent lost; re-attaching");
-        return Attach(instance, notifyHwnd, msgUnexpectedDetach);
+        IPO_LOG_WARN(L"All monitors disconnected; retiring active surfaces");
+        RetireAllSurfaces(retiredOut);
+        return false;
     }
 
-    if (target_.kind == TopologyKind::RaisedProgman && !::IsWindow(target_.insertAfter))
+    const POINT parentOrigin = QueryParentOrigin();
+
+    // Move existing surfaces into a temporary pool so we can reuse unchanged monitors in place.
+    std::vector<MonitorSurface> pool = std::move(surfaces_);
+    surfaces_.clear();
+
+    HWND prevAnchor = (target_.kind == TopologyKind::RaisedProgman) ? target_.insertAfter : nullptr;
+    bool allOk = true;
+
+    for (const auto& mon : monitors)
     {
-        IPO_LOG_WARN(L"SHELLDLL_DefView anchor lost; re-attaching");
-        return Attach(instance, notifyHwnd, msgUnexpectedDetach);
+        // Look for an existing alive surface matching this display deviceName.
+        MonitorSurface* match = nullptr;
+        for (auto& existing : pool)
+        {
+            if (existing.hwnd && ::IsWindow(existing.hwnd.Get()) && existing.deviceName == mon.deviceName &&
+                (target_.parent == nullptr || ::GetParent(existing.hwnd.Get()) == target_.parent))
+            {
+                match = &existing;
+                break;
+            }
+        }
+
+        if (match)
+        {
+            MonitorSurface reused = std::move(*match);
+            reused.isPrimary = mon.isPrimary;
+            if (!ApplySurfaceGeometry(reused.hwnd.Get(), mon.bounds, parentOrigin, prevAnchor))
+            {
+                allOk = false;
+            }
+            reused.monitorBounds = mon.bounds;
+            if (target_.kind == TopologyKind::RaisedProgman)
+            {
+                prevAnchor = reused.hwnd.Get();
+            }
+            try
+            {
+                surfaces_.push_back(std::move(reused));
+            }
+            catch (...)
+            {
+                allOk = false;
+            }
+        }
+        else
+        {
+            MonitorSurface created{};
+            if (CreateSurfaceForMonitor(instance, mon, parentOrigin, prevAnchor, created))
+            {
+                if (target_.kind == TopologyKind::RaisedProgman)
+                {
+                    prevAnchor = created.hwnd.Get();
+                }
+                try
+                {
+                    surfaces_.push_back(std::move(created));
+                }
+                catch (...)
+                {
+                    allOk = false;
+                }
+            }
+            else
+            {
+                allOk = false;
+            }
+        }
     }
 
-    if (!IsZOrderValid())
+    // Any remaining HWNDs in pool belong to removed monitors: hide immediately, destroy after swap chain drop.
+    for (auto& unused : pool)
     {
-        IPO_LOG_INFO(L"Desktop Z-order drifted; restoring behind SHELLDLL_DefView");
-        (void)ApplyGeometry(GetVirtualScreenRect());
+        if (unused.hwnd)
+        {
+            if (::IsWindow(unused.hwnd.Get()))
+            {
+                ::ShowWindow(unused.hwnd.Get(), SW_HIDE);
+            }
+            try
+            {
+                retiredOut.push_back(std::move(unused.hwnd));
+            }
+            catch (...)
+            {
+                detaching_ = true;
+                unused.hwnd.Reset();
+                detaching_ = false;
+            }
+        }
     }
-    else
+
+    return allOk && IsRealDesktopAttached();
+}
+
+void DesktopHost::FinalizeRetiredSurfaces(std::vector<util::UniqueWindow>& retired) noexcept
+{
+    if (retired.empty())
     {
-        UpdateBounds();
+        return;
+    }
+
+    detaching_ = true;
+    for (auto& win : retired)
+    {
+        if (win && ::IsWindow(win.Get()))
+        {
+            ::ShowWindow(win.Get(), SW_HIDE);
+            win.Reset();
+        }
+        else
+        {
+            (void)win.Release();
+        }
+    }
+    retired.clear();
+    detaching_ = false;
+
+    if (target_.parent && ::IsWindow(target_.parent))
+    {
+        (void)::RedrawWindow(target_.parent, nullptr, nullptr,
+                             RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+    }
+}
+
+bool DesktopHost::VerifyAndRepair(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpectedDetach,
+                                  const std::vector<display::MonitorInfo>& monitors,
+                                  std::vector<util::UniqueWindow>& retiredOut) noexcept
+{
+    if (!IsParentHealthy() || !IsAttached() || target_.kind == TopologyKind::FallbackBottom ||
+        surfaces_.size() != monitors.size())
+    {
+        return ReconcileMonitors(instance, notifyHwnd, msgUnexpectedDetach, monitors, retiredOut);
+    }
+
+    // Check every monitor still matches deviceName, bounds, parent, and Z-order chain.
+    bool needsRepair = !IsZOrderChainValid();
+    if (!needsRepair)
+    {
+        for (std::size_t i = 0; i < monitors.size(); ++i)
+        {
+            const auto& s = surfaces_[i];
+            const auto& m = monitors[i];
+            if (s.deviceName != m.deviceName || !m.SameBounds(display::MonitorInfo{.bounds = s.monitorBounds}) ||
+                (target_.parent != nullptr && ::GetParent(s.hwnd.Get()) != target_.parent))
+            {
+                needsRepair = true;
+                break;
+            }
+        }
+    }
+
+    if (needsRepair)
+    {
+        IPO_LOG_INFO(L"Desktop layout or Z-order drifted; reconciling %zu monitor(s)", monitors.size());
+        return ReconcileMonitors(instance, notifyHwnd, msgUnexpectedDetach, monitors, retiredOut);
     }
 
     return IsRealDesktopAttached();
 }
 
-void DesktopHost::UpdateBounds() noexcept
+std::vector<SurfaceInfo> DesktopHost::ActiveSurfaces() const
 {
-    if (!IsAttached())
+    std::vector<SurfaceInfo> out;
+    out.reserve(surfaces_.size());
+    for (const auto& s : surfaces_)
     {
-        return;
+        if (!s.hwnd || !::IsWindow(s.hwnd.Get()))
+        {
+            continue;
+        }
+        RECT rc{};
+        if (!::GetClientRect(s.hwnd.Get(), &rc))
+        {
+            continue;
+        }
+        const LONG w = rc.right - rc.left;
+        const LONG h = rc.bottom - rc.top;
+        if (w <= 0 || h <= 0)
+        {
+            continue;
+        }
+        SurfaceInfo info{};
+        info.deviceName = s.deviceName;
+        info.hwnd = s.hwnd.Get();
+        info.width = static_cast<UINT>(w);
+        info.height = static_cast<UINT>(h);
+        info.isLayered = target_.needsLayeredChild;
+        info.isPrimary = s.isPrimary;
+        out.push_back(std::move(info));
     }
-    (void)ApplyGeometry(GetVirtualScreenRect());
-}
-
-void DesktopHost::SetExternalRenderer(bool enabled) noexcept
-{
-    externalRenderer_ = enabled;
+    return out;
 }
 
 bool DesktopHost::IsAttached() const noexcept
 {
-    return surface_.IsValid() && ::IsWindow(surface_.Get()) != FALSE;
+    if (surfaces_.empty())
+    {
+        return false;
+    }
+    for (const auto& s : surfaces_)
+    {
+        if (!s.hwnd || !::IsWindow(s.hwnd.Get()))
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool DesktopHost::IsRealDesktopAttached() const noexcept
 {
     return IsAttached() &&
            (target_.kind == TopologyKind::RaisedProgman || target_.kind == TopologyKind::ClassicWorkerW);
-}
-
-bool DesktopHost::QuerySurfaceSize(UINT& width, UINT& height) const noexcept
-{
-    if (!IsAttached())
-    {
-        return false;
-    }
-    RECT rc{};
-    if (!::GetClientRect(surface_.Get(), &rc))
-    {
-        return false;
-    }
-    const LONG w = rc.right - rc.left;
-    const LONG h = rc.bottom - rc.top;
-    if (w <= 0 || h <= 0)
-    {
-        return false;
-    }
-    width = static_cast<UINT>(w);
-    height = static_cast<UINT>(h);
-    return true;
 }
 
 bool DesktopHost::EnsureClassRegistered(HINSTANCE instance) noexcept
@@ -264,44 +393,107 @@ bool DesktopHost::EnsureClassRegistered(HINSTANCE instance) noexcept
     return true;
 }
 
-bool DesktopHost::ApplyGeometry(const RECT& virtualScreen) noexcept
+bool DesktopHost::CreateSurfaceForMonitor(HINSTANCE instance, const display::MonitorInfo& monitor,
+                                          POINT parentOrigin, HWND insertAfter,
+                                          MonitorSurface& out) noexcept
 {
-    if (!IsAttached())
+    DWORD exStyle = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+    if (target_.needsLayeredChild)
+    {
+        exStyle |= WS_EX_LAYERED;
+    }
+
+    const HWND hwnd = ::CreateWindowExW(exStyle, core::kWallpaperSurfaceClass, L"",
+                                        WS_POPUP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, 0, 0, nullptr,
+                                        nullptr, instance, this);
+    if (!hwnd)
+    {
+        IPO_LOG_ERROR(L"CreateWindowExW(WallpaperSurface for %s) failed (error %lu)",
+                      monitor.deviceName.c_str(), ::GetLastError());
+        return false;
+    }
+
+    util::UniqueWindow owned{hwnd};
+
+    if (target_.needsLayeredChild)
+    {
+        // External GPU renderer starts at alpha 0 and cross-fades 0 -> 255 over 240 ms on Frame 1.
+        const BYTE initialAlpha = externalRenderer_ ? 0 : 255;
+        if (!::SetLayeredWindowAttributes(hwnd, 0, initialAlpha, LWA_ALPHA))
+        {
+            IPO_LOG_WARN(L"SetLayeredWindowAttributes failed (error %lu)", ::GetLastError());
+        }
+    }
+
+    if (target_.parent != nullptr)
+    {
+        LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
+        style &= ~static_cast<LONG_PTR>(WS_POPUP);
+        style |= static_cast<LONG_PTR>(WS_CHILD);
+        ::SetWindowLongPtrW(hwnd, GWL_STYLE, style);
+
+        ::SetLastError(0);
+        const HWND prevParent = ::SetParent(hwnd, target_.parent);
+        if ((!prevParent && ::GetLastError() != 0) || ::GetParent(hwnd) != target_.parent)
+        {
+            IPO_LOG_ERROR(L"SetParent(%s -> 0x%p) failed (error %lu)", monitor.deviceName.c_str(),
+                          static_cast<void*>(target_.parent), ::GetLastError());
+            detaching_ = true;
+            owned.Reset();
+            detaching_ = false;
+            return false;
+        }
+    }
+
+    if (!ApplySurfaceGeometry(hwnd, monitor.bounds, parentOrigin, insertAfter))
+    {
+        detaching_ = true;
+        owned.Reset();
+        detaching_ = false;
+        return false;
+    }
+
+    ::InvalidateRect(hwnd, nullptr, FALSE);
+    IPO_LOG_INFO(L"Attached monitor %s: %ldx%ld @ (%ld,%ld) DPI=%u (%u%%)%s", monitor.deviceName.c_str(),
+                 monitor.Width(), monitor.Height(), monitor.bounds.left, monitor.bounds.top, monitor.dpiX,
+                 monitor.ScalePercent(), monitor.isPrimary ? L" [primary]" : L"");
+
+    out.deviceName = monitor.deviceName;
+    out.monitorBounds = monitor.bounds;
+    out.isPrimary = monitor.isPrimary;
+    out.hwnd = std::move(owned);
+    return true;
+}
+
+bool DesktopHost::ApplySurfaceGeometry(HWND hwnd, const RECT& monitorBounds, POINT parentOrigin,
+                                       HWND insertAfter) noexcept
+{
+    if (!hwnd || !::IsWindow(hwnd))
     {
         return false;
     }
 
-    RECT bounds = virtualScreen;
-    if (target_.parent != nullptr)
-    {
-        POINT parentOrigin{0, 0};
-        if (::ClientToScreen(target_.parent, &parentOrigin))
-        {
-            bounds = ComputeChildBounds(virtualScreen, parentOrigin);
-        }
-    }
-
+    const RECT bounds = target_.parent ? ComputeChildBounds(monitorBounds, parentOrigin) : monitorBounds;
     const int width = static_cast<int>(bounds.right - bounds.left);
     const int height = static_cast<int>(bounds.bottom - bounds.top);
     if (width <= 0 || height <= 0)
     {
-        IPO_LOG_WARN(L"Ignoring empty virtual screen bounds (%dx%d)", width, height);
         return false;
     }
 
-    HWND insertAfter = HWND_TOP;
-    if (target_.kind == TopologyKind::RaisedProgman && target_.insertAfter && ::IsWindow(target_.insertAfter))
+    HWND anchor = HWND_TOP;
+    if (target_.kind == TopologyKind::RaisedProgman && insertAfter && ::IsWindow(insertAfter))
     {
-        insertAfter = target_.insertAfter;
+        anchor = insertAfter;
     }
     else if (target_.kind == TopologyKind::FallbackBottom)
     {
-        insertAfter = HWND_BOTTOM;
+        anchor = HWND_BOTTOM;
     }
 
     const UINT flags = SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED;
-    if (!::SetWindowPos(surface_.Get(), insertAfter, static_cast<int>(bounds.left),
-                        static_cast<int>(bounds.top), width, height, flags))
+    if (!::SetWindowPos(hwnd, anchor, static_cast<int>(bounds.left), static_cast<int>(bounds.top), width,
+                        height, flags))
     {
         IPO_LOG_ERROR(L"SetWindowPos(WallpaperSurface) failed (error %lu)", ::GetLastError());
         return false;
@@ -309,21 +501,79 @@ bool DesktopHost::ApplyGeometry(const RECT& virtualScreen) noexcept
     return true;
 }
 
-bool DesktopHost::IsZOrderValid() const noexcept
+POINT DesktopHost::QueryParentOrigin() const noexcept
 {
-    if (!IsAttached())
+    POINT origin{0, 0};
+    if (target_.parent && ::IsWindow(target_.parent))
+    {
+        (void)::ClientToScreen(target_.parent, &origin);
+    }
+    return origin;
+}
+
+bool DesktopHost::IsParentHealthy() const noexcept
+{
+    if (target_.kind == TopologyKind::None)
     {
         return false;
     }
+    if (target_.parent != nullptr && !::IsWindow(target_.parent))
+    {
+        return false;
+    }
+    if (target_.kind == TopologyKind::RaisedProgman && !::IsWindow(target_.insertAfter))
+    {
+        return false;
+    }
+    return true;
+}
+
+bool DesktopHost::IsZOrderChainValid() const noexcept
+{
     if (target_.kind != TopologyKind::RaisedProgman)
     {
         return true;
     }
+    HWND expectedPrev = target_.insertAfter;
+    for (const auto& s : surfaces_)
+    {
+        if (!expectedPrev || !::IsWindow(expectedPrev))
+        {
+            return false;
+        }
+        const HWND next = ::GetWindow(expectedPrev, GW_HWNDNEXT);
+        if (next != s.hwnd.Get())
+        {
+            return false;
+        }
+        expectedPrev = s.hwnd.Get();
+    }
+    return true;
+}
 
-    // In Raised Desktop, our surface must sit immediately after SHELLDLL_DefView
-    // (above Progman's child WorkerW, below desktop icons).
-    const HWND nextAfterDefView = ::GetWindow(target_.insertAfter, GW_HWNDNEXT);
-    return nextAfterDefView == surface_.Get();
+void DesktopHost::RetireAllSurfaces(std::vector<util::UniqueWindow>& retiredOut) noexcept
+{
+    for (auto& s : surfaces_)
+    {
+        if (s.hwnd)
+        {
+            if (::IsWindow(s.hwnd.Get()))
+            {
+                ::ShowWindow(s.hwnd.Get(), SW_HIDE);
+            }
+            try
+            {
+                retiredOut.push_back(std::move(s.hwnd));
+            }
+            catch (...)
+            {
+                detaching_ = true;
+                s.hwnd.Reset();
+                detaching_ = false;
+            }
+        }
+    }
+    surfaces_.clear();
 }
 
 LRESULT CALLBACK DesktopHost::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept
@@ -334,7 +584,6 @@ LRESULT CALLBACK DesktopHost::WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM
         const auto* cs = reinterpret_cast<const CREATESTRUCTW*>(lParam);
         self = static_cast<DesktopHost*>(cs->lpCreateParams);
         ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
-        self->surface_.Reset(hwnd);
     }
     else
     {
@@ -388,10 +637,24 @@ LRESULT DesktopHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
         {
             wp->hwndInsertAfter = HWND_BOTTOM;
         }
-        else if (target_.kind == TopologyKind::RaisedProgman && target_.insertAfter &&
-                 ::IsWindow(target_.insertAfter) && (wp->flags & SWP_NOZORDER) == 0)
+        else if (target_.kind == TopologyKind::RaisedProgman && (wp->flags & SWP_NOZORDER) == 0)
         {
-            wp->hwndInsertAfter = target_.insertAfter;
+            HWND anchor = target_.insertAfter;
+            for (std::size_t i = 0; i < surfaces_.size(); ++i)
+            {
+                if (surfaces_[i].hwnd.Get() == hwnd)
+                {
+                    if (i > 0)
+                    {
+                        anchor = surfaces_[i - 1].hwnd.Get();
+                    }
+                    break;
+                }
+            }
+            if (anchor && ::IsWindow(anchor))
+            {
+                wp->hwndInsertAfter = anchor;
+            }
         }
         return 0;
     }
@@ -399,11 +662,18 @@ LRESULT DesktopHost::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lP
     case WM_NCDESTROY:
     {
         const bool unexpected = !detaching_;
-        (void)surface_.Release();
         ::SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
-        if (unexpected)
+        for (auto& s : surfaces_)
         {
-            target_ = {};
+            if (s.hwnd.Get() == hwnd)
+            {
+                (void)s.hwnd.Release();
+                break;
+            }
+        }
+        if (unexpected && !unexpectedDetachNotified_)
+        {
+            unexpectedDetachNotified_ = true;
             IPO_LOG_WARN(L"WallpaperSurface destroyed unexpectedly (Explorer restart/crash?)");
             if (notifyHwnd_ && msgUnexpectedDetach_ != 0 && ::IsWindow(notifyHwnd_))
             {

@@ -16,13 +16,14 @@ namespace ipotyva::render
 namespace
 {
 
-constexpr double kFadeInDurationSec = 0.240;         // 240 ms ease-out per DESIGN.pt-BR.md
-constexpr std::int64_t kMinFrameDelta100ns = 40'000; // 4 ms (250 fps ceiling)
+constexpr double kFadeInDurationSec = 0.240;           // 240 ms ease-out per DESIGN.pt-BR.md
+constexpr std::int64_t kMinFrameDelta100ns = 40'000;   // 4 ms (250 fps ceiling)
 constexpr std::int64_t kMaxFrameDelta100ns = 2'000'000; // 200 ms (5 fps floor)
-constexpr std::int64_t kMinSleep100ns = 40'000;      // 4 ms
-constexpr std::int64_t kMaxSleep100ns = 400'000;     // 40 ms
-constexpr DWORD kLatencyWaitTimeoutMs = 500;
-constexpr MFARGB kLetterboxColor = {0, 0, 0, 255};   // Pure black (BGRA)
+constexpr std::int64_t kMinSleep100ns = 40'000;        // 4 ms
+constexpr std::int64_t kMaxSleep100ns = 400'000;       // 40 ms
+constexpr DWORD kPrimaryLatencyTimeoutMs = 500;
+constexpr DWORD kSurfaceSyncTimeoutMs = 2000;
+constexpr MFARGB kLetterboxColor = {0, 0, 0, 255};     // Pure black (BGRA)
 
 constexpr std::array<DWORD, 4> kDeviceLostBackoffMs = {500, 1000, 2000, 5000};
 
@@ -33,24 +34,6 @@ std::int64_t NowQpc() noexcept
     return li.QuadPart;
 }
 
-bool QueryClientSize(HWND hwnd, UINT& width, UINT& height) noexcept
-{
-    RECT rc{};
-    if (!hwnd || !::IsWindow(hwnd) || !::GetClientRect(hwnd, &rc))
-    {
-        return false;
-    }
-    const LONG w = rc.right - rc.left;
-    const LONG h = rc.bottom - rc.top;
-    if (w <= 0 || h <= 0)
-    {
-        return false;
-    }
-    width = static_cast<UINT>(w);
-    height = static_cast<UINT>(h);
-    return true;
-}
-
 } // namespace
 
 VideoRenderer::~VideoRenderer()
@@ -58,25 +41,25 @@ VideoRenderer::~VideoRenderer()
     Stop();
 }
 
-bool VideoRenderer::Start(HWND surfaceHwnd, bool layeredSurface) noexcept
+bool VideoRenderer::Start(std::vector<desktop::SurfaceInfo> surfaces) noexcept
 {
     if (running_.load(std::memory_order_acquire))
     {
-        NotifySurfaceChanged(surfaceHwnd, layeredSurface);
+        SyncSurfaces(std::move(surfaces), /*waitForCompletion=*/false);
         return true;
     }
 
-    // Manual-reset wake event: cleared atomically under cmdMutex_ when draining commands.
     wakeEvent_.Reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
     abortPresentEvent_.Reset(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
-    if (!wakeEvent_ || !abortPresentEvent_)
+    surfaceSyncEvent_.Reset(::CreateEventW(nullptr, TRUE, TRUE, nullptr));
+    if (!wakeEvent_ || !abortPresentEvent_ || !surfaceSyncEvent_)
     {
         IPO_LOG_ERROR(L"CreateEventW(VideoRenderer) failed (error %lu)", ::GetLastError());
         return false;
     }
 
     // High-resolution waitable timer (Win10 1803+) gives accurate per-thread waits without
-    // modifying global system timer resolution (timeBeginPeriod is strictly forbidden).
+    // touching global system timer resolution (timeBeginPeriod is strictly forbidden).
     frameTimer_.Reset(
         ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS));
     if (!frameTimer_)
@@ -87,9 +70,8 @@ bool VideoRenderer::Start(HWND surfaceHwnd, bool layeredSurface) noexcept
     {
         std::lock_guard<std::mutex> lock(cmdMutex_);
         stopRequested_ = false;
-        surfaceChanged_ = true;
-        pendingSurface_ = surfaceHwnd;
-        pendingLayered_ = layeredSurface;
+        surfacesChanged_ = true;
+        pendingSurfaces_ = std::move(surfaces);
     }
 
     running_.store(true, std::memory_order_release);
@@ -123,6 +105,7 @@ void VideoRenderer::Stop() noexcept
     }
     running_.store(false, std::memory_order_release);
     frameTimer_.Reset();
+    surfaceSyncEvent_.Reset();
     abortPresentEvent_.Reset();
     wakeEvent_.Reset();
 }
@@ -157,35 +140,38 @@ void VideoRenderer::SetPaused(bool paused) noexcept
     Wake();
 }
 
-void VideoRenderer::NotifyResize(UINT width, UINT height) noexcept
+void VideoRenderer::SyncSurfaces(std::vector<desktop::SurfaceInfo> surfaces,
+                                 bool waitForCompletion) noexcept
 {
-    if (width == 0 || height == 0)
+    if (!running_.load(std::memory_order_acquire))
     {
         return;
     }
-    {
-        std::lock_guard<std::mutex> lock(cmdMutex_);
-        pendingWidth_ = width;
-        pendingHeight_ = height;
-        resizePending_ = true;
-    }
-    Wake();
-}
 
-void VideoRenderer::NotifySurfaceChanged(HWND newSurfaceHwnd, bool layeredSurface) noexcept
-{
+    const bool clearingAll = surfaces.empty();
     {
         std::lock_guard<std::mutex> lock(cmdMutex_);
-        pendingSurface_ = newSurfaceHwnd;
-        pendingLayered_ = layeredSurface;
-        surfaceChanged_ = true;
-        resizePending_ = false;
-        if (!newSurfaceHwnd && abortPresentEvent_)
+        pendingSurfaces_ = std::move(surfaces);
+        surfacesChanged_ = true;
+        if (surfaceSyncEvent_)
+        {
+            ::ResetEvent(surfaceSyncEvent_.Get());
+        }
+        if ((clearingAll || waitForCompletion) && abortPresentEvent_)
         {
             ::SetEvent(abortPresentEvent_.Get());
         }
     }
     Wake();
+
+    if (waitForCompletion && surfaceSyncEvent_)
+    {
+        const DWORD waitRes = ::WaitForSingleObject(surfaceSyncEvent_.Get(), kSurfaceSyncTimeoutMs);
+        if (waitRes != WAIT_OBJECT_0)
+        {
+            IPO_LOG_WARN(L"Timed out waiting for render thread surface sync (res=%lu)", waitRes);
+        }
+    }
 }
 
 void VideoRenderer::Wake() noexcept
@@ -216,17 +202,10 @@ bool VideoRenderer::InitializePipeline() noexcept
         return false;
     }
 
-    if (surfaceHwnd_ && ::IsWindow(surfaceHwnd_))
+    bool deviceLost = false;
+    if (!desiredSurfaces_.empty())
     {
-        UINT w = 0;
-        UINT h = 0;
-        if (QueryClientSize(surfaceHwnd_, w, h))
-        {
-            if (FAILED(d3d_.CreateSwapChain(surfaceHwnd_, w, h)))
-            {
-                return false;
-            }
-        }
+        (void)ReconcileTargets(desiredSurfaces_, deviceLost);
     }
 
     return true;
@@ -235,13 +214,121 @@ bool VideoRenderer::InitializePipeline() noexcept
 void VideoRenderer::ShutdownPipeline() noexcept
 {
     playing_ = false;
-    hasFirstFrame_ = false;
-    fadeActive_ = false;
     lastPts_ = -1;
     frameInterval100ns_ = 0;
+    targets_.clear();
     video_.Shutdown();
     d3d_.Shutdown();
     mf_.Shutdown();
+}
+
+bool VideoRenderer::ReconcileTargets(const std::vector<desktop::SurfaceInfo>& desired,
+                                     bool& deviceLost) noexcept
+{
+    deviceLost = false;
+
+    if (desired.empty())
+    {
+        if (playing_)
+        {
+            video_.Pause();
+            playing_ = false;
+        }
+        targets_.clear();
+        return true;
+    }
+
+    std::vector<MonitorTarget> pool = std::move(targets_);
+    targets_.clear();
+
+    bool allOk = true;
+    for (const auto& info : desired)
+    {
+        if (!info.hwnd || !::IsWindow(info.hwnd) || info.width == 0 || info.height == 0)
+        {
+            continue;
+        }
+
+        // Reuse existing swap chain when the same monitor HWND stayed alive (zero flicker).
+        MonitorTarget* existing = nullptr;
+        for (auto& candidate : pool)
+        {
+            if (candidate.swapChain && candidate.hwnd == info.hwnd && candidate.deviceName == info.deviceName)
+            {
+                existing = &candidate;
+                break;
+            }
+        }
+
+        if (existing)
+        {
+            MonitorTarget reused = std::move(*existing);
+            reused.isLayered = info.isLayered;
+            reused.isPrimary = info.isPrimary;
+            if (reused.width != info.width || reused.height != info.height)
+            {
+                const HRESULT hr = d3d_.ResizeSwapChain(reused.swapChain.Get(), info.width, info.height);
+                if (SUCCEEDED(hr))
+                {
+                    reused.width = info.width;
+                    reused.height = info.height;
+                }
+                else
+                {
+                    if (D3D11Context::IsDeviceLostError(hr))
+                    {
+                        deviceLost = true;
+                        return false;
+                    }
+                    allOk = false;
+                }
+            }
+            try
+            {
+                targets_.push_back(std::move(reused));
+            }
+            catch (...)
+            {
+                allOk = false;
+            }
+        }
+        else
+        {
+            MonitorTarget created{};
+            created.deviceName = info.deviceName;
+            created.hwnd = info.hwnd;
+            created.width = info.width;
+            created.height = info.height;
+            created.isLayered = info.isLayered;
+            created.isPrimary = info.isPrimary;
+
+            const HRESULT hr = d3d_.CreateSwapChain(info.hwnd, info.width, info.height, created.swapChain,
+                                                    created.latencyWaitable);
+            if (SUCCEEDED(hr))
+            {
+                try
+                {
+                    targets_.push_back(std::move(created));
+                }
+                catch (...)
+                {
+                    allOk = false;
+                }
+            }
+            else
+            {
+                if (D3D11Context::IsDeviceLostError(hr))
+                {
+                    deviceLost = true;
+                    return false;
+                }
+                allOk = false;
+            }
+        }
+    }
+
+    // Any remaining MonitorTargets in `pool` are destroyed right here, releasing their swap chains.
+    return allOk;
 }
 
 bool VideoRenderer::RecoverDeviceLost() noexcept
@@ -257,7 +344,6 @@ bool VideoRenderer::RecoverDeviceLost() noexcept
 
     ShutdownPipeline();
 
-    // Wait briefly for the display driver to finish resetting (interruptible on stop).
     const DWORD waitRes = ::WaitForSingleObject(wakeEvent_.Get(), delayMs);
     if (waitRes == WAIT_OBJECT_0)
     {
@@ -281,84 +367,97 @@ bool VideoRenderer::RecoverDeviceLost() noexcept
     return true;
 }
 
-void VideoRenderer::StartFadeIn() noexcept
+void VideoRenderer::StartTargetFadeIn(MonitorTarget& target) noexcept
 {
-    if (!layeredSurface_ || !surfaceHwnd_ || !::IsWindow(surfaceHwnd_))
+    if (!target.isLayered || !target.hwnd || !::IsWindow(target.hwnd))
     {
-        fadeActive_ = false;
-        lastFadeAlpha_ = 255;
+        target.fadeActive = false;
+        target.lastFadeAlpha = 255;
         return;
     }
-    fadeStartQpc_ = NowQpc();
-    fadeActive_ = true;
-    lastFadeAlpha_ = 0;
-    StepFadeIn();
+    target.fadeStartQpc = NowQpc();
+    target.fadeActive = true;
+    target.lastFadeAlpha = 0;
+    (void)StepAllFadeIns();
 }
 
-void VideoRenderer::StepFadeIn() noexcept
+bool VideoRenderer::StepAllFadeIns() noexcept
 {
-    if (!fadeActive_ || !layeredSurface_ || !surfaceHwnd_ || !::IsWindow(surfaceHwnd_))
-    {
-        fadeActive_ = false;
-        return;
-    }
+    bool anyActive = false;
+    const std::int64_t now = NowQpc();
 
-    const double elapsedSec = static_cast<double>(NowQpc() - fadeStartQpc_) / static_cast<double>(qpcFrequency_);
-    const double t = std::clamp(elapsedSec / kFadeInDurationSec, 0.0, 1.0);
-    // Cubic ease-out: quick initial presence, silky settle.
-    const double inv = 1.0 - t;
-    const double eased = 1.0 - (inv * inv * inv);
-    const auto alpha = static_cast<BYTE>(std::clamp(std::lround(eased * 255.0), 1L, 255L));
-
-    if (alpha != lastFadeAlpha_)
+    for (auto& target : targets_)
     {
-        lastFadeAlpha_ = alpha;
-        (void)::SetLayeredWindowAttributes(surfaceHwnd_, 0, alpha, LWA_ALPHA);
-    }
-
-    if (t >= 1.0)
-    {
-        fadeActive_ = false;
-        if (lastFadeAlpha_ != 255)
+        if (!target.fadeActive)
         {
-            lastFadeAlpha_ = 255;
-            (void)::SetLayeredWindowAttributes(surfaceHwnd_, 0, 255, LWA_ALPHA);
+            continue;
+        }
+        if (!target.isLayered || !target.hwnd || !::IsWindow(target.hwnd))
+        {
+            target.fadeActive = false;
+            continue;
+        }
+
+        const double elapsedSec =
+            static_cast<double>(now - target.fadeStartQpc) / static_cast<double>(qpcFrequency_);
+        const double t = std::clamp(elapsedSec / kFadeInDurationSec, 0.0, 1.0);
+        const double inv = 1.0 - t;
+        const double eased = 1.0 - (inv * inv * inv);
+        const auto alpha = static_cast<BYTE>(std::clamp(std::lround(eased * 255.0), 1L, 255L));
+
+        if (alpha != target.lastFadeAlpha)
+        {
+            target.lastFadeAlpha = alpha;
+            (void)::SetLayeredWindowAttributes(target.hwnd, 0, alpha, LWA_ALPHA);
+        }
+
+        if (t >= 1.0)
+        {
+            target.fadeActive = false;
+            if (target.lastFadeAlpha != 255)
+            {
+                target.lastFadeAlpha = 255;
+                (void)::SetLayeredWindowAttributes(target.hwnd, 0, 255, LWA_ALPHA);
+            }
+        }
+        else
+        {
+            anyActive = true;
         }
     }
+
+    return anyActive;
 }
 
-bool VideoRenderer::PresentCurrentFrame(bool& deviceLost) noexcept
+bool VideoRenderer::PresentTarget(MonitorTarget& target, std::uint32_t videoW, std::uint32_t videoH,
+                                  bool blockingLatencyWait, bool& deviceLost) noexcept
 {
     deviceLost = false;
-    if (!d3d_.HasSwapChain())
+    if (!target.swapChain || !target.hwnd || !::IsWindow(target.hwnd))
     {
         return false;
     }
 
-    // 1-to-1 invariant: consume the frame latency semaphore ONLY immediately before a real Present().
-    // Only Stop() or surface loss (abortPresentEvent_) interrupts this brief GPU sync wait.
-    if (const HANDLE waitable = d3d_.FrameLatencyWaitable())
+    // 1-to-1 invariant: consume this swap chain's latency waitable ONLY right before Present().
+    // Primary monitor blocks up to kPrimaryLatencyTimeoutMs; secondary monitors use a non-blocking
+    // check so a slower refresh-rate display (e.g. 60 Hz beside 144 Hz) never stalls the faster one.
+    if (const HANDLE waitable = target.latencyWaitable.Get())
     {
         const HANDLE handles[2] = {abortPresentEvent_.Get(), waitable};
-        const DWORD res = ::WaitForMultipleObjects(2, handles, FALSE, kLatencyWaitTimeoutMs);
+        const DWORD timeout = blockingLatencyWait ? kPrimaryLatencyTimeoutMs : 0;
+        const DWORD res = ::WaitForMultipleObjects(2, handles, FALSE, timeout);
         if (res != (WAIT_OBJECT_0 + 1))
         {
             return false;
         }
     }
 
-    std::uint32_t videoW = 0;
-    std::uint32_t videoH = 0;
-    if (!video_.QueryNativeSize(videoW, videoH))
-    {
-        videoW = d3d_.Width();
-        videoH = d3d_.Height();
-    }
-
-    const VideoRects rects = ComputeVideoRects(videoW, videoH, d3d_.Width(), d3d_.Height(), scaleMode_);
+    const std::uint32_t srcW = (videoW > 0) ? videoW : target.width;
+    const std::uint32_t srcH = (videoH > 0) ? videoH : target.height;
+    const VideoRects rects = ComputeVideoRects(srcW, srcH, target.width, target.height, scaleMode_);
 
     Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
-    HRESULT hr = d3d_.AcquireBackBuffer(backBuffer);
+    HRESULT hr = target.swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
     if (FAILED(hr))
     {
         deviceLost = D3D11Context::IsDeviceLostError(hr);
@@ -375,12 +474,13 @@ bool VideoRenderer::PresentCurrentFrame(bool& deviceLost) noexcept
         }
         else
         {
-            IPO_LOG_WARN(L"TransferVideoFrame failed (0x%08lX)", static_cast<unsigned long>(hr));
+            IPO_LOG_WARN(L"TransferVideoFrame(%s) failed (0x%08lX)", target.deviceName.c_str(),
+                         static_cast<unsigned long>(hr));
         }
         return false;
     }
 
-    hr = d3d_.Present();
+    hr = target.swapChain->Present(1, 0);
     if (FAILED(hr))
     {
         if (D3D11Context::IsDeviceLostError(hr))
@@ -389,13 +489,54 @@ bool VideoRenderer::PresentCurrentFrame(bool& deviceLost) noexcept
         }
         else
         {
-            IPO_LOG_WARN(L"IDXGISwapChain::Present failed (0x%08lX)", static_cast<unsigned long>(hr));
+            IPO_LOG_WARN(L"IDXGISwapChain::Present(%s) failed (0x%08lX)", target.deviceName.c_str(),
+                         static_cast<unsigned long>(hr));
         }
         return false;
     }
 
-    deviceLostRetries_ = 0;
+    if (!target.hasFirstFrame)
+    {
+        target.hasFirstFrame = true;
+        StartTargetFadeIn(target);
+    }
+
     return true;
+}
+
+bool VideoRenderer::PresentAllTargets(bool& deviceLost) noexcept
+{
+    deviceLost = false;
+    if (targets_.empty())
+    {
+        return false;
+    }
+
+    std::uint32_t videoW = 0;
+    std::uint32_t videoH = 0;
+    (void)video_.QueryNativeSize(videoW, videoH);
+
+    bool anyPresented = false;
+    for (std::size_t i = 0; i < targets_.size(); ++i)
+    {
+        bool targetLost = false;
+        const bool blockingWait = (i == 0);
+        if (PresentTarget(targets_[i], videoW, videoH, blockingWait, targetLost))
+        {
+            anyPresented = true;
+        }
+        else if (targetLost)
+        {
+            deviceLost = true;
+            return false;
+        }
+    }
+
+    if (anyPresented)
+    {
+        deviceLostRetries_ = 0;
+    }
+    return anyPresented;
 }
 
 void VideoRenderer::SleepInterruptible(std::int64_t duration100ns) noexcept
@@ -408,7 +549,7 @@ void VideoRenderer::SleepInterruptible(std::int64_t duration100ns) noexcept
     if (frameTimer_)
     {
         LARGE_INTEGER due{};
-        due.QuadPart = -duration100ns; // negative = relative interval in 100-ns ticks
+        due.QuadPart = -duration100ns;
         if (::SetWaitableTimer(frameTimer_.Get(), &due, 0, nullptr, nullptr, FALSE))
         {
             const HANDLE handles[2] = {wakeEvent_.Get(), frameTimer_.Get()};
@@ -432,7 +573,6 @@ void VideoRenderer::WaitForNextVBlank() noexcept
     const std::int64_t elapsedTicks = NowQpc() - before;
     const double elapsedMs = (static_cast<double>(elapsedTicks) * 1000.0) / static_cast<double>(qpcFrequency_);
 
-    // Guard against RDP / locked desktop / headless sessions where DwmFlush returns immediately.
     if (FAILED(hr) || elapsedMs < 1.0)
     {
         (void)::WaitForSingleObject(wakeEvent_.Get(), 16);
@@ -445,7 +585,6 @@ void VideoRenderer::ThreadMain() noexcept
     ::QueryPerformanceFrequency(&freq);
     qpcFrequency_ = freq.QuadPart > 0 ? freq.QuadPart : 1;
 
-    // MTA on render thread: matches Media Foundation's free-threaded worker callbacks.
     const HRESULT comHr = ::CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     const bool comInitialized = SUCCEEDED(comHr);
 
@@ -455,12 +594,8 @@ void VideoRenderer::ThreadMain() noexcept
     {
         // 1) Drain pending commands from UI thread.
         bool doStop = false;
-        bool doSurface = false;
-        HWND newSurface = nullptr;
-        bool newLayered = false;
-        bool doResize = false;
-        UINT newW = 0;
-        UINT newH = 0;
+        bool doSurfaces = false;
+        std::vector<desktop::SurfaceInfo> newSurfaces;
         bool doVideo = false;
         std::wstring newVideoPath;
         bool doScale = false;
@@ -470,26 +605,17 @@ void VideoRenderer::ThreadMain() noexcept
 
         {
             std::lock_guard<std::mutex> lock(cmdMutex_);
-            // Reset manual-reset wake event while holding cmdMutex_ so no UI command can be lost.
             ::ResetEvent(wakeEvent_.Get());
             doStop = stopRequested_;
-            if (surfaceChanged_)
+            if (surfacesChanged_)
             {
-                doSurface = true;
-                newSurface = pendingSurface_;
-                newLayered = pendingLayered_;
-                surfaceChanged_ = false;
-                if (newSurface && !doStop)
+                doSurfaces = true;
+                newSurfaces = pendingSurfaces_;
+                surfacesChanged_ = false;
+                if (!newSurfaces.empty() && !doStop)
                 {
                     ::ResetEvent(abortPresentEvent_.Get());
                 }
-            }
-            if (resizePending_)
-            {
-                doResize = true;
-                newW = pendingWidth_;
-                newH = pendingHeight_;
-                resizePending_ = false;
             }
             if (videoChanged_)
             {
@@ -513,39 +639,39 @@ void VideoRenderer::ThreadMain() noexcept
 
         if (doStop)
         {
+            if (surfaceSyncEvent_)
+            {
+                ::SetEvent(surfaceSyncEvent_.Get());
+            }
             break;
         }
 
-        // 2) Apply surface change (initial attach, Explorer crash detach, or Explorer recovery).
-        if (doSurface)
+        // 2) Apply surface list changes (hotplug, resize, DPI change, Explorer restart).
+        if (doSurfaces)
         {
-            surfaceHwnd_ = newSurface;
-            layeredSurface_ = newLayered;
-            hasFirstFrame_ = false;
-            fadeActive_ = false;
-            lastFadeAlpha_ = 0;
-
-            if (!surfaceHwnd_ || !::IsWindow(surfaceHwnd_))
+            desiredSurfaces_ = std::move(newSurfaces);
+            if (pipelineReady)
             {
-                if (playing_)
+                bool deviceLost = false;
+                (void)ReconcileTargets(desiredSurfaces_, deviceLost);
+                if (deviceLost)
                 {
-                    video_.Pause();
-                    playing_ = false;
+                    pipelineReady = RecoverDeviceLost();
                 }
-                d3d_.DestroySwapChain();
-            }
-            else if (pipelineReady)
-            {
-                UINT w = 0;
-                UINT h = 0;
-                if (QueryClientSize(surfaceHwnd_, w, h))
+                else if (paused_ && !targets_.empty() && video_.State() == media::VideoState::Ready)
                 {
-                    const HRESULT hr = d3d_.CreateSwapChain(surfaceHwnd_, w, h);
-                    if (D3D11Context::IsDeviceLostError(hr))
+                    bool lost = false;
+                    (void)PresentAllTargets(lost);
+                    if (lost)
                     {
                         pipelineReady = RecoverDeviceLost();
                     }
                 }
+            }
+            // Notify UI thread that all removed swap chains have been safely destroyed.
+            if (surfaceSyncEvent_)
+            {
+                ::SetEvent(surfaceSyncEvent_.Get());
             }
         }
 
@@ -553,8 +679,6 @@ void VideoRenderer::ThreadMain() noexcept
         if (doVideo)
         {
             currentVideoPath_ = newVideoPath;
-            hasFirstFrame_ = false;
-            fadeActive_ = false;
             lastPts_ = -1;
             frameInterval100ns_ = 0;
 
@@ -577,34 +701,15 @@ void VideoRenderer::ThreadMain() noexcept
             }
         }
 
-        // 4) Apply resize.
-        if (doResize && pipelineReady && d3d_.HasSwapChain())
-        {
-            const HRESULT hr = d3d_.ResizeSwapChain(newW, newH);
-            if (D3D11Context::IsDeviceLostError(hr))
-            {
-                pipelineReady = RecoverDeviceLost();
-            }
-            else if (SUCCEEDED(hr) && paused_ && video_.State() == media::VideoState::Ready)
-            {
-                bool lost = false;
-                (void)PresentCurrentFrame(lost);
-                if (lost)
-                {
-                    pipelineReady = RecoverDeviceLost();
-                }
-            }
-        }
-
-        // 5) Apply scale mode change.
+        // 4) Apply scale mode change.
         if (doScale)
         {
             scaleMode_ = newScale;
-            if (pipelineReady && paused_ && d3d_.HasSwapChain() &&
+            if (pipelineReady && paused_ && !targets_.empty() &&
                 video_.State() == media::VideoState::Ready)
             {
                 bool lost = false;
-                (void)PresentCurrentFrame(lost);
+                (void)PresentAllTargets(lost);
                 if (lost)
                 {
                     pipelineReady = RecoverDeviceLost();
@@ -612,14 +717,14 @@ void VideoRenderer::ThreadMain() noexcept
             }
         }
 
-        // 6) Apply pause state.
+        // 5) Apply pause state.
         if (doPause)
         {
             paused_ = newPaused;
         }
 
-        // 7) Reconcile playback state with Media Engine readiness.
-        const bool canPlay = pipelineReady && d3d_.HasSwapChain() && !paused_ && !currentVideoPath_.empty() &&
+        // 6) Reconcile playback state with Media Engine readiness.
+        const bool canPlay = pipelineReady && !targets_.empty() && !paused_ && !currentVideoPath_.empty() &&
                              video_.State() == media::VideoState::Ready;
         if (canPlay && !playing_)
         {
@@ -632,14 +737,14 @@ void VideoRenderer::ThreadMain() noexcept
             playing_ = false;
         }
 
-        // 8) Idle / Paused / Loading: sleep indefinitely in kernel => 0.00% CPU, 0 wakeups/sec.
+        // 7) Idle / Paused / Loading / Zero monitors: block in kernel => 0.00% CPU.
         if (!canPlay)
         {
             (void)::WaitForSingleObject(wakeEvent_.Get(), INFINITE);
             continue;
         }
 
-        // 9) Active playback: query Media Engine clock for a newly decoded GPU frame.
+        // 8) Active playback: query Media Engine clock for a newly decoded GPU frame.
         LONGLONG pts = 0;
         const HRESULT tickHr = video_.OnVideoStreamTick(pts);
         if (tickHr == S_OK)
@@ -649,7 +754,6 @@ void VideoRenderer::ThreadMain() noexcept
                 const std::int64_t delta = pts - lastPts_;
                 if (delta >= kMinFrameDelta100ns && delta <= kMaxFrameDelta100ns)
                 {
-                    // Exponential moving average smooths minor timestamp jitter.
                     frameInterval100ns_ = (frameInterval100ns_ == 0)
                                               ? delta
                                               : ((frameInterval100ns_ * 3 + delta) / 4);
@@ -658,21 +762,10 @@ void VideoRenderer::ThreadMain() noexcept
             lastPts_ = pts;
 
             bool deviceLost = false;
-            if (PresentCurrentFrame(deviceLost))
+            if (PresentAllTargets(deviceLost))
             {
-                if (!hasFirstFrame_)
-                {
-                    hasFirstFrame_ = true;
-                    StartFadeIn();
-                }
-                else if (fadeActive_)
-                {
-                    StepFadeIn();
-                }
-
-                // Once fade-in finishes, sleep ~80% of the video frame interval so a 30 fps video
-                // on a 144/240 Hz display wakes ~30 times/sec instead of 144/240 times/sec.
-                if (!fadeActive_ && frameInterval100ns_ >= 100'000)
+                const bool anyFadeActive = StepAllFadeIns();
+                if (!anyFadeActive && frameInterval100ns_ >= 100'000)
                 {
                     const std::int64_t sleepTime =
                         std::clamp((frameInterval100ns_ * 4) / 5, kMinSleep100ns, kMaxSleep100ns);
@@ -685,16 +778,12 @@ void VideoRenderer::ThreadMain() noexcept
             }
             else
             {
-                // Transient skip: never busy-spin back into OnVideoStreamTick.
                 WaitForNextVBlank();
             }
         }
         else
         {
-            if (fadeActive_)
-            {
-                StepFadeIn();
-            }
+            (void)StepAllFadeIns();
             WaitForNextVBlank();
         }
     }

@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ipotyva contributors
 //
-// Owns the wallpaper surface HWND and keeps it safely anchored behind the desktop icons
-// across Explorer restarts, display layout changes, and Win10/Win11 desktop topologies.
+// Owns one wallpaper surface HWND per active physical monitor and keeps all surfaces anchored
+// behind desktop icons across Explorer restarts, monitor hotplug, DPI changes, and Win10/11 layouts.
 #pragma once
 
 #include "desktop/DesktopTopology.h"
+#include "display/MonitorManager.h"
 #include "util/UniqueHandle.h"
 
 #include <windows.h>
+
+#include <string>
+#include <vector>
 
 namespace ipotyva::desktop
 {
@@ -22,6 +26,16 @@ struct GdiBrushTraits
 
 using UniqueBrush = util::UniqueResource<GdiBrushTraits>;
 
+struct SurfaceInfo
+{
+    std::wstring deviceName;
+    HWND hwnd = nullptr;
+    UINT width = 0;
+    UINT height = 0;
+    bool isLayered = false;
+    bool isPrimary = false;
+};
+
 class DesktopHost
 {
 public:
@@ -31,48 +45,70 @@ public:
     DesktopHost(const DesktopHost&) = delete;
     DesktopHost& operator=(const DesktopHost&) = delete;
 
-    // Probes the current desktop topology and attaches the wallpaper surface.
-    // Returns true if attached to a real desktop host (RaisedProgman or ClassicWorkerW).
-    // If Explorer is unavailable, falls back safely (FallbackBottom) and returns false so
-    // the caller can schedule a backoff re-attach.
-    [[nodiscard]] bool Attach(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpectedDetach) noexcept;
+    // Probes desktop topology and creates one surface per monitor.
+    // Returns true if attached to a real desktop host (RaisedProgman or ClassicWorkerW) and
+    // at least one monitor surface is active.
+    [[nodiscard]] bool Attach(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpectedDetach,
+                              const std::vector<display::MonitorInfo>& monitors) noexcept;
 
-    // Detaches cleanly and triggers a non-destructive redraw of the original desktop wallpaper.
+    // Detaches and destroys all surfaces immediately, repainting the original wallpaper cleanly.
+    // Callers MUST ensure no DXGI swap chains still reference any surface HWND beforehand.
     void Detach() noexcept;
 
-    // Verifies the surface is still alive, properly parented, correctly Z-ordered, and sized
-    // to the virtual screen. Re-attaches automatically if needed.
-    // Returns true if healthy and attached to a real desktop host.
-    [[nodiscard]] bool VerifyAndRepair(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpectedDetach) noexcept;
+    // Incrementally reconciles surfaces against the updated monitor list without flickering
+    // unchanged monitors. Any removed/replaced HWNDs are hidden and placed into retiredOut
+    // so the caller can release their DXGI swap chains BEFORE calling FinalizeRetiredSurfaces().
+    [[nodiscard]] bool ReconcileMonitors(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpectedDetach,
+                                         const std::vector<display::MonitorInfo>& monitors,
+                                         std::vector<util::UniqueWindow>& retiredOut) noexcept;
 
-    // Resizes/repositions the surface to match the current virtual screen (e.g. WM_DISPLAYCHANGE).
-    void UpdateBounds() noexcept;
+    // Destroys HWNDs previously retired by ReconcileMonitors() once their swap chains are gone.
+    void FinalizeRetiredSurfaces(std::vector<util::UniqueWindow>& retired) noexcept;
 
-    // When true (M2+ Direct3D 11 swap chain), WM_PAINT skips GDI fill and simply validates the rect.
-    void SetExternalRenderer(bool enabled) noexcept;
+    // Verifies parent health and Z-order chain, reconciling against current monitors if needed.
+    [[nodiscard]] bool VerifyAndRepair(HINSTANCE instance, HWND notifyHwnd, UINT msgUnexpectedDetach,
+                                       const std::vector<display::MonitorInfo>& monitors,
+                                       std::vector<util::UniqueWindow>& retiredOut) noexcept;
 
-    [[nodiscard]] HWND SurfaceHwnd() const noexcept { return surface_.Get(); }
+    // When true (M2+ Direct3D 11 swap chains), WM_PAINT skips GDI fill and validates the rect,
+    // and newly created layered surfaces start at alpha 0 for the 240 ms ease-out fade-in.
+    void SetExternalRenderer(bool enabled) noexcept { externalRenderer_ = enabled; }
+
+    [[nodiscard]] std::vector<SurfaceInfo> ActiveSurfaces() const;
     [[nodiscard]] TopologyKind ActiveTopology() const noexcept { return target_.kind; }
     [[nodiscard]] bool IsAttached() const noexcept;
     [[nodiscard]] bool IsRealDesktopAttached() const noexcept;
-    [[nodiscard]] bool IsLayeredSurface() const noexcept { return target_.needsLayeredChild; }
-    [[nodiscard]] bool QuerySurfaceSize(UINT& width, UINT& height) const noexcept;
 
 private:
+    struct MonitorSurface
+    {
+        std::wstring deviceName;
+        RECT monitorBounds{};
+        bool isPrimary = false;
+        util::UniqueWindow hwnd;
+    };
+
     bool EnsureClassRegistered(HINSTANCE instance) noexcept;
-    bool ApplyGeometry(const RECT& virtualScreen) noexcept;
-    bool IsZOrderValid() const noexcept;
+    bool CreateSurfaceForMonitor(HINSTANCE instance, const display::MonitorInfo& monitor, POINT parentOrigin,
+                                 HWND insertAfter, MonitorSurface& out) noexcept;
+    bool ApplySurfaceGeometry(HWND hwnd, const RECT& monitorBounds, POINT parentOrigin,
+                              HWND insertAfter) noexcept;
+    POINT QueryParentOrigin() const noexcept;
+    bool IsParentHealthy() const noexcept;
+    bool IsZOrderChainValid() const noexcept;
+    void RetireAllSurfaces(std::vector<util::UniqueWindow>& retiredOut) noexcept;
 
     LRESULT HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept;
     static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) noexcept;
 
-    util::UniqueWindow surface_;
+    std::vector<MonitorSurface> surfaces_;
     UniqueBrush m1TestBrush_;
     AttachTarget target_{};
     HWND notifyHwnd_ = nullptr;
     UINT msgUnexpectedDetach_ = 0;
     bool classRegistered_ = false;
     bool detaching_ = false;
+    bool unexpectedDetachNotified_ = false;
     bool externalRenderer_ = false;
 };
 
