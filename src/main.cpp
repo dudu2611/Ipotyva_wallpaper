@@ -40,6 +40,7 @@ struct ParsedCli
 {
     bool quit = false;
     bool probe = false;
+    bool togglePause = false;
     ipotyva::core::AppOptions appOptions{};
 };
 
@@ -63,6 +64,10 @@ ParsedCli ParseCommandLine() noexcept
         else if (arg == L"--probe")
         {
             cli.probe = true;
+        }
+        else if (arg == L"--toggle-pause")
+        {
+            cli.togglePause = true;
         }
         else if (arg == L"--video" && (i + 1) < argc)
         {
@@ -183,6 +188,16 @@ int SignalQuitExisting() noexcept
     return 1;
 }
 
+int SignalTogglePauseExisting() noexcept
+{
+    if (const HWND existing = ::FindWindowW(ipotyva::core::kHostWindowClass, nullptr))
+    {
+        ::PostMessageW(existing, ipotyva::core::kMsgTogglePause, 0, 0);
+        return 0;
+    }
+    return 1;
+}
+
 } // namespace
 
 int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In_ int)
@@ -194,6 +209,10 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
     if (cli.quit)
     {
         return SignalQuitExisting();
+    }
+    if (cli.togglePause)
+    {
+        return SignalTogglePauseExisting();
     }
     if (cli.probe)
     {
