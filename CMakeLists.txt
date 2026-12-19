@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.25)
 
+# Debug info embedded in .obj (/Z7): parallel-build safe, avoids mspdbsrv.exe even during
+# compiler checks. The linker still emits a full PDB for every configuration.
+set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "Embedded")
+
 project(Ipotyva
     VERSION 0.1.0
     DESCRIPTION "Lightweight video wallpaper for Windows 10/11"
@@ -20,9 +24,6 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Static CRT (/MT, /MTd): single self-contained executable, no VC++ redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-# Debug info embedded in .obj (/Z7): parallel-build safe; the linker still emits a full PDB
-# for every configuration so crash dumps can be symbolized.
-set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "Embedded")
 
 option(IPOTYVA_SPECTRE   "Compile with /Qspectre (requires Spectre-mitigated libs)" ON)
 option(IPOTYVA_WERROR    "Treat warnings as errors" ON)

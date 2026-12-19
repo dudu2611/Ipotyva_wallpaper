@@ -10,7 +10,8 @@
       "installDir": "${sourceDir}/install/${presetName}",
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "cl",
-        "CMAKE_RC_COMPILER": "rc"
+        "CMAKE_RC_COMPILER": "rc",
+        "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "Embedded"
       },
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     },
