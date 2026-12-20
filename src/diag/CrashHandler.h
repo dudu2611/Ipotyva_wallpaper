@@ -12,7 +12,8 @@ namespace ipotyva::diag
 {
 
 // Installs the process-wide SEH unhandled exception filter writing compact MiniDumps to
-// `<crashDir>\Ipotyva-YYYYMMDD-HHMMSS-<pid>.dmp` with zero heap allocation inside the crash handler.
+// `<crashDir>\Ipotyva-YYYYMMDD-HHMMSS-<pid>.dmp` with zero C++ heap allocations inside our
+// exception-filter wrapper (pre-allocated path buffers; dbghelp.dll loaded dynamically on demand).
 // Prunes existing dumps so at most `maxDumps` files are retained.
 void InstallCrashHandler(std::wstring_view crashDir, std::size_t maxDumps = 5) noexcept;
 

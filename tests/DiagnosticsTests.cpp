@@ -8,6 +8,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <cstring>
 #include <cwchar>
 #include <string>
@@ -31,15 +32,35 @@ bool FileExists(const std::wstring& path) noexcept
     return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
-void TouchFile(const std::wstring& path, const char* content)
+void TouchFile(const std::wstring& path, const char* content, std::uint64_t fileTime100ns = 0)
 {
     ipotyva::util::UniqueFile f{::CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
                                               FILE_ATTRIBUTE_NORMAL, nullptr)};
-    if (f && content)
+    if (f)
     {
-        DWORD written = 0;
-        (void)::WriteFile(f.Get(), content, static_cast<DWORD>(std::strlen(content)), &written, nullptr);
+        if (content)
+        {
+            DWORD written = 0;
+            (void)::WriteFile(f.Get(), content, static_cast<DWORD>(std::strlen(content)), &written, nullptr);
+        }
+        if (fileTime100ns != 0)
+        {
+            FILETIME ft{};
+            ft.dwLowDateTime = static_cast<DWORD>(fileTime100ns & 0xFFFFFFFFULL);
+            ft.dwHighDateTime = static_cast<DWORD>(fileTime100ns >> 32);
+            (void)::SetFileTime(f.Get(), &ft, &ft, &ft);
+        }
     }
+}
+
+std::uint64_t FileSizeBytes(const std::wstring& path) noexcept
+{
+    WIN32_FILE_ATTRIBUTE_DATA fad{};
+    if (!::GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad))
+    {
+        return 0;
+    }
+    return (static_cast<std::uint64_t>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
 }
 
 void CleanupDir(const std::wstring& dir)
@@ -81,6 +102,11 @@ IPO_TEST(Diagnostics_RotatingFileLoggerCapsAndRotates)
     IPO_CHECK(FileExists(dir + L"\\ipotyva.log.2"));
     IPO_CHECK(!FileExists(dir + L"\\ipotyva.log.3"));
 
+    // Verify each retained log file is non-empty and strictly bounded by maxFileBytes.
+    IPO_CHECK(FileSizeBytes(dir + L"\\ipotyva.log") > 0 && FileSizeBytes(dir + L"\\ipotyva.log") <= 1024);
+    IPO_CHECK(FileSizeBytes(dir + L"\\ipotyva.log.1") > 0 && FileSizeBytes(dir + L"\\ipotyva.log.1") <= 1024);
+    IPO_CHECK(FileSizeBytes(dir + L"\\ipotyva.log.2") > 0 && FileSizeBytes(dir + L"\\ipotyva.log.2") <= 1024);
+
     CleanupDir(dir);
 }
 
@@ -90,11 +116,12 @@ IPO_TEST(Diagnostics_CrashDumpPruningKeepsNewestOnly)
     CleanupDir(dir);
     (void)::CreateDirectoryW(dir.c_str(), nullptr);
 
-    // Create 6 dummy dumps with monotonic timestamps via filename tie-breaker + WriteTime.
+    // Create 6 dummy dumps with explicit strictly increasing timestamps (1 = oldest, 6 = newest).
+    constexpr std::uint64_t kBaseTime = 133800000000000000ULL;
     for (int i = 1; i <= 6; ++i)
     {
         const std::wstring p = dir + L"\\Ipotyva-20261219-12000" + std::to_wstring(i) + L"-100.dmp";
-        TouchFile(p, "MDMP");
+        TouchFile(p, "MDMP", kBaseTime + static_cast<std::uint64_t>(i) * 10'000'000ULL);
     }
     // Non-matching files must never be touched by PruneOldCrashDumps.
     const std::wstring unrelated = dir + L"\\notes.txt";
@@ -103,16 +130,17 @@ IPO_TEST(Diagnostics_CrashDumpPruningKeepsNewestOnly)
     ipotyva::diag::PruneOldCrashDumps(dir, /*maxDumps=*/3);
 
     IPO_CHECK(FileExists(unrelated));
-    int remaining = 0;
-    for (int i = 1; i <= 6; ++i)
+    // Oldest dumps (1..3) must be deleted; newest dumps (4..6) must be kept.
+    for (int i = 1; i <= 3; ++i)
     {
         const std::wstring p = dir + L"\\Ipotyva-20261219-12000" + std::to_wstring(i) + L"-100.dmp";
-        if (FileExists(p))
-        {
-            ++remaining;
-        }
+        IPO_CHECK(!FileExists(p));
     }
-    IPO_CHECK(remaining == 3);
+    for (int i = 4; i <= 6; ++i)
+    {
+        const std::wstring p = dir + L"\\Ipotyva-20261219-12000" + std::to_wstring(i) + L"-100.dmp";
+        IPO_CHECK(FileExists(p));
+    }
 
     CleanupDir(dir);
 }

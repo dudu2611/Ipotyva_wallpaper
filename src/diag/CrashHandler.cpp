@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Ipotyva contributors
 #include "diag/CrashHandler.h"
 
+#include "desktop/DesktopTopology.h"
 #include "diag/Log.h"
 #include "util/UniqueHandle.h"
 
@@ -77,13 +78,8 @@ LONG WINAPI UnhandledExceptionHandler(EXCEPTION_POINTERS* exceptionInfo) noexcep
         }
     }
 
-    // Best-effort non-destructive repaint of Progman so desktop does not stay stale after crash.
-    if (const HWND progman = ::FindWindowW(L"Progman", nullptr))
-    {
-        (void)::RedrawWindow(progman, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
-    }
-
-    ShutdownFileLogging();
+    // Non-blocking flush/close so the SEH handler can never deadlock on g_logLock.
+    TryShutdownFileLoggingOnCrash();
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
@@ -207,10 +203,17 @@ bool CheckAndRecoverDirtyShutdown(std::wstring_view appDataDir) noexcept
 
         (void)::DeleteFileW(marker.c_str());
         IPO_LOG_WARN(L"Detected unclean previous shutdown; refreshing desktop wallpaper host");
-        if (const HWND progman = ::FindWindowW(L"Progman", nullptr))
+        // Repaint both Progman (Win11 24H2+ Raised Desktop) and classic top-level WorkerW
+        // (Win10 / Win11 23H2) asynchronously (without RDW_UPDATENOW) so a hung Explorer never stalls boot.
+        const desktop::DesktopSnapshot snap = desktop::CaptureDesktopSnapshot(/*triggerSplit=*/false);
+        constexpr UINT kAsyncRedraw = RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN;
+        if (snap.progman && ::IsWindow(snap.progman))
         {
-            (void)::RedrawWindow(progman, nullptr, nullptr,
-                                 RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+            (void)::RedrawWindow(snap.progman, nullptr, nullptr, kAsyncRedraw);
+        }
+        if (snap.classicWorkerW && snap.classicWorkerW != snap.progman && ::IsWindow(snap.classicWorkerW))
+        {
+            (void)::RedrawWindow(snap.classicWorkerW, nullptr, nullptr, kAsyncRedraw);
         }
         return true;
     }

@@ -17,6 +17,9 @@ namespace
 
 constexpr std::size_t kMinMaxFileBytes = 1024;
 constexpr std::size_t kMaxPathBuf = 512;
+constexpr std::size_t kMaxFileLineChars = 1160;
+// Worst-case UTF-8 expansion for BMP wchar_t is 3 bytes/char (+1 for NUL).
+constexpr std::size_t kMaxUtf8LineBytes = kMaxFileLineChars * 3 + 1;
 
 SRWLOCK g_logLock = SRWLOCK_INIT;
 HANDLE g_logFile = INVALID_HANDLE_VALUE;
@@ -49,6 +52,7 @@ void CloseLogFileLocked() noexcept
 {
     if (g_logFile != INVALID_HANDLE_VALUE)
     {
+        (void)::FlushFileBuffers(g_logFile);
         ::CloseHandle(g_logFile);
         g_logFile = INVALID_HANDLE_VALUE;
     }
@@ -94,7 +98,11 @@ void RotateLogsLocked() noexcept
     (void)::MoveFileExW(path1, path2, MOVEFILE_REPLACE_EXISTING);
     (void)::MoveFileExW(path0, path1, MOVEFILE_REPLACE_EXISTING);
 
-    (void)OpenLogFileLocked(CREATE_ALWAYS);
+    if (!OpenLogFileLocked(CREATE_ALWAYS))
+    {
+        // Fallback if a transient AV/editor lock prevented replacing ipotyva.log.
+        (void)OpenLogFileLocked(OPEN_ALWAYS);
+    }
 }
 
 void WriteUtf8LineLocked(const wchar_t* wideLine) noexcept
@@ -104,7 +112,7 @@ void WriteUtf8LineLocked(const wchar_t* wideLine) noexcept
         return;
     }
 
-    char utf8[2400]{};
+    char utf8[kMaxUtf8LineBytes]{};
     const int bytes = ::WideCharToMultiByte(CP_UTF8, 0, wideLine, -1, utf8, static_cast<int>(sizeof(utf8)),
                                             nullptr, nullptr);
     if (bytes <= 1)
@@ -174,6 +182,17 @@ void ShutdownFileLogging() noexcept
     ::ReleaseSRWLockExclusive(&g_logLock);
 }
 
+void TryShutdownFileLoggingOnCrash() noexcept
+{
+    if (::TryAcquireSRWLockExclusive(&g_logLock) != 0)
+    {
+        CloseLogFileLocked();
+        g_logDir[0] = L'\0';
+        g_currentBytes = 0;
+        ::ReleaseSRWLockExclusive(&g_logLock);
+    }
+}
+
 void LogSystemBanner() noexcept
 {
 #if defined(_M_ARM64)
@@ -233,7 +252,7 @@ void Log(Level level, const wchar_t* format, ...) noexcept
     SYSTEMTIME st{};
     ::GetLocalTime(&st);
 
-    wchar_t fileLine[1160]{};
+    wchar_t fileLine[kMaxFileLineChars]{};
     (void)::StringCchPrintfW(fileLine, ARRAYSIZE(fileLine),
                              L"%04u-%02u-%02u %02u:%02u:%02u.%03u [%s][T%lu] %s\r\n", st.wYear, st.wMonth,
                              st.wDay, st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, LevelTag(level),

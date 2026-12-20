@@ -4,8 +4,13 @@ cmake_minimum_required(VERSION 3.25)
 # compiler checks. The linker still emits a full PDB for every configuration.
 set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "Embedded")
 
+set(IPOTYVA_VERSION "0.1.0" CACHE STRING "Semantic version (X.Y.Z) injected into VERSIONINFO and UI")
+if(NOT IPOTYVA_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "IPOTYVA_VERSION must match X.Y.Z (got '${IPOTYVA_VERSION}')")
+endif()
+
 project(Ipotyva
-    VERSION 0.1.0
+    VERSION ${IPOTYVA_VERSION}
     DESCRIPTION "Lightweight video wallpaper for Windows 10/11"
     HOMEPAGE_URL "https://github.com/dudu2611/Ipotyva_wallpaper"
     LANGUAGES CXX RC)

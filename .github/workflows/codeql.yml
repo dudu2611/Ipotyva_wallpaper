@@ -21,6 +21,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check repository visibility
+        id: repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: pwsh
+        run: |
+          $isPrivate = (& gh api "repos/$env:REPO" --jq .private).Trim()
+          $upload = if ($isPrivate -eq 'false') { 'always' } else { 'never' }
+          "upload=$upload" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Repository private=$isPrivate -> CodeQL SARIF upload=$upload"
+
       - name: Set up MSVC developer environment
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -43,13 +55,16 @@ jobs:
           category: "/language:cpp"
           output: sarif-results
           # GitHub Free only allows SARIF upload to Code Scanning on public repositories.
-          # Once the repository is made public, SARIF upload activates automatically.
-          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+          # Once the repository is made public, SARIF upload activates automatically on all triggers.
+          upload: ${{ steps.repo.outputs.upload }}
 
       - name: Verify Zero CodeQL Security Findings
         shell: pwsh
         run: |
-          $sarifFiles = Get-ChildItem -Path sarif-results -Filter '*.sarif' -ErrorAction Stop
+          $sarifFiles = @(Get-ChildItem -Path sarif-results -Filter '*.sarif' -ErrorAction Stop)
+          if ($sarifFiles.Count -eq 0) {
+            throw "No CodeQL SARIF files found in sarif-results."
+          }
           $totalFindings = 0
           foreach ($f in $sarifFiles) {
             $json = Get-Content -Path $f.FullName -Raw | ConvertFrom-Json

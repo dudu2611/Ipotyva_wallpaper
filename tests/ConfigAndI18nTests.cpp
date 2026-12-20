@@ -129,11 +129,11 @@ IPO_TEST(Config_DeterministicFuzzTorture)
         return static_cast<char>((state * 0x2545F4914F6CDD1DULL) >> 56);
     };
 
-    constexpr const char* kTokens[] = {
+    constexpr std::string_view kTokens[] = {
         "[video]\n", "[policy]\n", "[ui]\n", "path=", "scale=", "language=",
         "pause_on_fullscreen=", "pause_on_maximized=", "pause_on_battery=", "pause_on_rdp=",
-        "\xEF\xBB\xBF", "\r\n", "\0", ";comment\n", "#comment\n", "fill", "fit", "stretch",
-        "center", "pt-BR", "en-US", "auto", "0", "1", "true", "false", "\xFF\xFE\xC3\x28",
+        "\xEF\xBB\xBF", "\r\n", std::string_view("\0", 1), ";comment\n", "#comment\n", "fill", "fit",
+        "stretch", "center", "pt-BR", "en-US", "auto", "0", "1", "true", "false", "\xFF\xFE\xC3\x28",
     };
 
     for (int iter = 0; iter < 512; ++iter)
@@ -143,12 +143,12 @@ IPO_TEST(Config_DeterministicFuzzTorture)
         payload.reserve(len);
         if ((iter & 1) == 0)
         {
-            // Structured mutation: splice valid tokens with random corrupt bytes.
+            // Structured mutation: splice valid tokens (including embedded NULs) with random corrupt bytes.
             for (int parts = 0; parts < 12; ++parts)
             {
                 const std::size_t idx =
                     static_cast<std::size_t>(static_cast<unsigned char>(nextByte())) % ARRAYSIZE(kTokens);
-                payload += kTokens[idx];
+                payload.append(kTokens[idx].data(), kTokens[idx].size());
                 payload.push_back(nextByte());
             }
         }

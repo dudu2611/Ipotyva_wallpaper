@@ -86,11 +86,11 @@
       <ComponentGroupRef Id="ShortcutComponents" />
     </Feature>
 
-    <!-- Remove optional HKCU\...\Run autostart value cleanly on full uninstall (never during upgrades). -->
+    <!-- Remove optional HKCU\...\Run autostart value transactionally on full uninstall (never during upgrades or rollback). -->
     <CustomAction Id="RemoveAutostartOnUninstall"
                   FileRef="IpotyvaExe"
                   ExeCommand="--remove-autostart"
-                  Execute="immediate"
+                  Execute="deferred"
                   Impersonate="yes"
                   Return="ignore" />
 

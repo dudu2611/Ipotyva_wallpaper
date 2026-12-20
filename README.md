@@ -5,7 +5,7 @@
 
 ## Highlights
 
-- **Pure Windows SDK (zero third-party libraries):** C++20 with Win32, Direct3D 11 / DXGI flip model, Direct2D / DirectWrite, and Media Foundation (`IMFMediaEngineEx`). Static CRT (`/MT`) → single `< 460 KB` self-contained executable with no runtime redistributables.
+- **Pure Windows SDK (zero third-party libraries):** C++20 with Win32, Direct3D 11 / DXGI flip model, Direct2D / DirectWrite, and Media Foundation (`IMFMediaEngineEx`). Static CRT (`/MT`) → single `< 500 KB` self-contained executable with no runtime redistributables.
 - **Ultra-light & GPU-native:** Hardware DXVA video decode straight to GPU textures (decodes once across all monitors), adaptive frame-interval pacing, `< 0.5%` CPU during 1080p playback, and **`0.00%` CPU** + EcoQoS when paused.
 - **Zero-polling auto-pause:** Event-driven pause on fullscreen apps/games, maximized windows, battery/Energy Saver, Remote Desktop (RDP), locked session, display off, and system suspend.
 - **Native Windows 10/11 UX:** Single-column Win32 Settings window with Windows 11 Mica backdrop (solid fallback on Win10), live Light/Dark/High Contrast & accent color support, adaptive monochrome tray icon, static 16:9 preview thumbnail, and bilingual **`pt-BR` / `en-US`** UI.
@@ -26,8 +26,8 @@
 
 ## Installation
 
-- **MSI Installer (recommended):** Download `Ipotyva-<version>-x64.msi` (or `-arm64.msi` for ARM64 / Snapdragon) from GitHub Releases. Installs per-user into `%LOCALAPPDATA%\Programs\Ipotyva` with no UAC prompt (supports silent `/qn` enterprise/LTSC deployment).
-- **Portable:** Download the `.zip` archive and run `Ipotyva.exe` directly.
+- **MSI Installer (recommended):** Download `Ipotyva-x64.msi` (or `Ipotyva-arm64.msi` for ARM64 / Snapdragon; versioned `Ipotyva-<version>-<arch>.msi` files are also published) from GitHub Releases. Installs per-user into `%LOCALAPPDATA%\Programs\Ipotyva` with no UAC prompt (supports silent `/qn` enterprise/LTSC deployment).
+- **Portable:** Download `Ipotyva-x64-portable.zip` (or `Ipotyva-arm64-portable.zip`) and run `Ipotyva.exe` directly.
 
 ## Command-Line Flags
 

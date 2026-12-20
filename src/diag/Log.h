@@ -26,6 +26,10 @@ bool InitializeFileLogging(std::wstring_view logDir, std::size_t maxFileBytes = 
 // Flushes and closes the active log file handle.
 void ShutdownFileLogging() noexcept;
 
+// Non-blocking variant safe to invoke from an SEH unhandled exception filter: acquires the log
+// lock via TryAcquireSRWLockExclusive and flushes/closes only if immediately uncontended.
+void TryShutdownFileLoggingOnCrash() noexcept;
+
 // Logs app version, CPU architecture, and true Windows build number (via ntdll!RtlGetVersion).
 void LogSystemBanner() noexcept;
 

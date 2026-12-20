@@ -8,9 +8,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - M6 hardening, diagnostics, MSI installer & release automation (`diag/Log`, `diag/CrashHandler`, `sys/Hardening`, `installer/`, `.github/workflows/`):
   - Thread-safe bounded rotating UTF-8 file logger (`%LOCALAPPDATA%\Ipotyva\logs\ipotyva.log`, max 3 × 256 KB) with true Windows build/UBR banner via `ntdll!RtlGetVersion`.
-  - Zero-allocation SEH unhandled-exception MiniDump writer (`%LOCALAPPDATA%\Ipotyva\crash\Ipotyva-*.dmp`, dynamic `dbghelp.dll` from System32, automatic retention pruning) and dirty-shutdown desktop recovery marker.
+  - SEH unhandled-exception MiniDump writer (`%LOCALAPPDATA%\Ipotyva\crash\Ipotyva-*.dmp`, zero C++ heap allocations inside our handler wrapper, dynamic `dbghelp.dll` from System32, non-blocking log flush, automatic retention pruning) and dirty-shutdown desktop recovery marker (covering both `Progman` and classic `WorkerW`).
   - `MEMORY_PRIORITY_LOW` process memory priority and dynamic Windows EcoQoS (`PROCESS_POWER_THROTTLING_EXECUTION_SPEED`) engaged while idle/paused and lifted during active playback.
-  - Per-user WiX MSI installer (`installer/Ipotyva.wxs`) with branded *Flor do Amanhecer + Verde-Mata* banners, graceful `--quit` pre-install/uninstall hook, Start Menu shortcut, and `x64`/`ARM64` support.
+  - Per-user WiX MSI installer (`installer/Ipotyva.wxs`) with branded *Flor do Amanhecer + Verde-Mata* banners, graceful `<util:CloseApplication CloseMessage="yes" />` (`WM_CLOSE`) pre-install/uninstall shutdown, Start Menu shortcut, transactional `--remove-autostart` uninstall cleanup, and `x64`/`ARM64` support.
   - Automated `.github/workflows/release.yml` (tagged `v*` releases → `x64` & `ARM64` MSI installers, portable zips, and `SHA256SUMS.txt`) and `.github/workflows/codeql.yml` C++ static security scanning.
   - Deterministic 512-iteration INI parser fuzzer, rotating logger tests, crash dump pruning tests, and dirty-shutdown marker tests (`47` unit tests total).
   - Compatibility matrix & Known Issues documentation ([docs/COMPAT_MATRIX.md](docs/COMPAT_MATRIX.md)), including AMD Adrenalin `26.12.1` VCN concurrent decode driver regression details.
