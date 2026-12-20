@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ipotyva — Lightweight video wallpaper for Windows 10 &amp; 11</title>
+  <meta name="description" content="Lightweight, hardened, open-source video wallpaper for Windows 10 and 11. Pure C++20 and Win32, GPU-accelerated decode, 0% CPU when paused, zero telemetry.">
+  <meta name="theme-color" content="#161b22">
+  <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+  <link rel="icon" href="../favicon.ico" sizes="any">
+  <link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <img src="../assets/logo.svg" alt="" width="32" height="32">
+        <span>Ipotyva</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#how-to-use">How to use</a>
+        <a href="#features">Features</a>
+        <a href="#compatibility">Compatibility</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+
+      <div class="nav-actions">
+        <div class="lang-switch" role="navigation" aria-label="Language">
+          <a href="../">PT</a>
+          <a href="./" aria-current="page">EN</a>
+        </div>
+        <a class="nav-gh" href="https://github.com/dudu2611/Ipotyva_wallpaper" target="_blank" rel="noopener">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero / Download -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">
+            <span class="eyebrow-dot" aria-hidden="true"></span>
+            Free &amp; open-source (GPLv3) · Windows 10 &amp; 11
+          </div>
+
+          <h1>
+            <span class="gradient-text">Ultra-light, hardened</span> video wallpaper for Windows.
+          </h1>
+
+          <p class="hero-lead">
+            Written in pure C++20 and native Windows APIs — zero third-party libraries and zero telemetry.
+            Decodes your video directly on the GPU and drops to <strong>0% CPU</strong> whenever a game or maximized app is on screen.
+          </p>
+
+          <div class="cta-group" id="download">
+            <a class="btn-primary" href="https://github.com/dudu2611/Ipotyva_wallpaper/releases/latest/download/Ipotyva-x64.msi">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="7 10 12 15 17 10"/>
+                <line x1="12" y1="15" x2="12" y2="3"/>
+              </svg>
+              <span>
+                Download Installer (.msi)
+                <small>Windows 10/11 · 64-bit (x64) · ~1.4 MB · No Admin required</small>
+              </span>
+            </a>
+
+            <a class="btn-secondary" href="#how-to-use">
+              Quick start guide
+            </a>
+          </div>
+
+          <div class="alt-downloads">
+            <span>More options:</span>
+            <a href="https://github.com/dudu2611/Ipotyva_wallpaper/releases/latest/download/Ipotyva-arm64.msi">ARM64 / Snapdragon (.msi)</a>
+            <span aria-hidden="true">·</span>
+            <a href="https://github.com/dudu2611/Ipotyva_wallpaper/releases/latest/download/Ipotyva-x64-portable.zip">Portable (.zip)</a>
+            <span aria-hidden="true">·</span>
+            <a href="https://github.com/dudu2611/Ipotyva_wallpaper/releases/latest" target="_blank" rel="noopener">All releases &amp; SHA-256</a>
+          </div>
+
+          <div class="metrics-bar">
+            <div class="metric">
+              <strong>&lt; 500 KB</strong>
+              <span>Single executable</span>
+            </div>
+            <div class="metric">
+              <strong>&lt; 0.5% CPU</strong>
+              <span>1080p on GPU</span>
+            </div>
+            <div class="metric">
+              <strong>0.0% CPU</strong>
+              <span>While paused</span>
+            </div>
+            <div class="metric">
+              <strong>Zero network</strong>
+              <span>100% offline</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="app-frame">
+            <img src="../assets/settings-en.png" alt="Ipotyva Settings window in English showing video thumbnail preview, screen fit dropdown, and auto-pause toggles" width="536" height="741">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step-by-step Tutorial -->
+    <section class="section" id="how-to-use">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Quick start guide</span>
+          <h2>Up and running in under a minute</h2>
+          <p>No runtimes, no GitHub hunting, no configuration files to edit. Just install, pick a local MP4, and enjoy.</p>
+        </div>
+
+        <div class="steps-grid">
+          <article class="step-card">
+            <div class="step-num">1</div>
+            <h3>Download and install</h3>
+            <p>
+              Click <strong>Download Installer (.msi)</strong> above and double-click the file.
+              Ipotyva installs per-user into <code>%LOCALAPPDATA%\Programs\Ipotyva</code> —
+              <strong>no UAC admin prompt</strong>, no background services, and no drivers.
+            </p>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">2</div>
+            <h3>Pick a local MP4 video</h3>
+            <p>
+              Launch <strong>Ipotyva</strong> from the Start Menu. In the Settings window, click
+              <strong>Choose video…</strong> and select any local video file.
+              For universal compatibility and lowest GPU load, <strong>MP4 (H.264)</strong> is recommended.
+            </p>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">3</div>
+            <h3>Adjust screen fit &amp; auto-pause</h3>
+            <p>
+              Choose how your video fits across monitors (<em>Fill</em>, <em>Fit</em>, <em>Stretch</em>, or <em>Center</em>)
+              and toggle <strong>Start with Windows</strong> if you want it ready on sign-in.
+              Auto-pause rules are enabled by default to keep games and battery life untouched.
+            </p>
+          </article>
+
+          <article class="step-card">
+            <div class="step-num">4</div>
+            <h3>Quiet system tray control</h3>
+            <p>
+              Closing Settings keeps Ipotyva running quietly next to the clock.
+              <strong>Left-click</strong> the flower icon to reopen Settings, or <strong>right-click</strong> to pause, switch videos,
+              or exit cleanly — restoring your original Windows wallpaper (including Spotlight) untouched.
+            </p>
+          </article>
+        </div>
+
+        <div class="callout callout-info">
+          <div class="callout-badge" aria-hidden="true">i</div>
+          <div>
+            <h4>Windows SmartScreen notice (“Windows protected your PC”)</h4>
+            <p>
+              Because Ipotyva is an independent open-source project without a paid commercial code-signing certificate,
+              Windows SmartScreen may show a warning on first launch. Click <strong>More info</strong> → <strong>Run anyway</strong>.
+              You can verify every installer against the <code>SHA256SUMS.txt</code> file published on each GitHub Release.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Native engineering</span>
+          <h2>Simple on the surface, hardened underneath</h2>
+          <p>Engineered to run silently all day behind your desktop icons without stealing FPS, RAM, or battery.</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            </div>
+            <h3>100% GPU pipeline</h3>
+            <p>DXVA hardware decoding (Media Foundation) + Direct3D 11 flip-model with an offscreen staging texture. Decodes once across all active monitors.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
+            </div>
+            <h3>Zero-polling auto-pause</h3>
+            <p>Event-driven pause for fullscreen games, maximized apps, battery/Energy Saver, locked screen, display off, and RDP — dropping to 0% CPU and EcoQoS.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3>Hardened by default</h3>
+            <p>Built with CFG, CET, Spectre mitigations, and <code>/sdl</code>; System32-only DLL loading, low memory priority, and never runs elevated.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+            </div>
+            <h3>Multi-monitor &amp; PerMonitorV2 DPI</h3>
+            <p>Handles mixed resolutions, refresh rates, and DPI scaling cleanly. Plugging or unplugging displays reconciles swap chains with zero flicker.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </div>
+            <h3>Built to survive crashes &amp; resets</h3>
+            <p>Automatically recovers from <code>explorer.exe</code> restarts and GPU driver resets (TDR), and restores Windows Spotlight/Slideshow non-destructively.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            </div>
+            <h3>Native Windows look &amp; bilingual UI</h3>
+            <p>Win32 + Direct2D interface with Windows 11 Mica backdrop, Light/Dark/High Contrast themes, and live Portuguese (Brazil) / English (US) switching.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Compatibility -->
+    <section class="section" id="compatibility">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Compatibility</span>
+          <h2>Windows 10 &amp; Windows 11 (including LTSC &amp; ARM64)</h2>
+          <p>Detects both classic <code>WorkerW</code> and Windows 11 24H2+ Raised Desktop (<code>Progman</code>) topologies automatically at runtime.</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Windows Version</th>
+                <th>Architecture</th>
+                <th>Desktop Topology</th>
+                <th>Support</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Windows 10 21H2 / 22H2 (incl. LTSC 2021)</td>
+                <td>x64</td>
+                <td>Classic (<code>WorkerW</code>)</td>
+                <td><span class="pill pill-ok">Official</span></td>
+              </tr>
+              <tr>
+                <td>Windows 11 23H2</td>
+                <td>x64 / ARM64</td>
+                <td>Classic (<code>WorkerW</code>)</td>
+                <td><span class="pill pill-ok">Official</span></td>
+              </tr>
+              <tr>
+                <td>Windows 11 24H2 (incl. LTSC 2024)</td>
+                <td>x64 / ARM64</td>
+                <td>Raised Desktop (<code>Progman</code>)</td>
+                <td><span class="pill pill-ok">Official</span></td>
+              </tr>
+              <tr>
+                <td>Windows 11 25H2 / 26H1 (ARM64) / 26H2</td>
+                <td>x64 / ARM64</td>
+                <td>Raised Desktop (<code>Progman</code>)</td>
+                <td><span class="pill pill-ok">Official</span></td>
+              </tr>
+              <tr>
+                <td>Windows 10 1903 – 21H1</td>
+                <td>x64</td>
+                <td>Classic (<code>WorkerW</code>)</td>
+                <td><span class="pill pill-muted">Best effort</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout callout-warn">
+          <div class="callout-badge" aria-hidden="true">!</div>
+          <div>
+            <h4>Known GPU Driver Note — AMD Adrenalin 26.12.1 (Radeon RX 6000 / RX 7000)</h4>
+            <p>
+              <strong>AMD Software: Adrenalin Edition 26.12.1</strong> (<code>32.0.32031.5009</code>) has a known VCN hardware video decoding regression
+              that can cause ~15–20 frame micro-looping when running concurrent hardware-decoded videos (such as YouTube in Chrome/Edge alongside DXVA media apps).
+              Until AMD ships a driver fix, rolling back to <strong>Adrenalin 26.11.2</strong> is recommended.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">FAQ</span>
+          <h2>Common questions &amp; CLI flags</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary>Which video format works best? Does it support 4K and 60 fps?</summary>
+            <div class="faq-body">
+              <p>
+                <strong>MP4 (H.264)</strong> works out of the box on every supported Windows edition, including <strong>LTSC</strong> without Microsoft Store.
+                1080p, 1440p, and 4K videos at 30/60 fps are hardware-decoded directly on your GPU.
+              </p>
+              <p>
+                HEVC (H.265), VP9, and AV1 also work when the corresponding Windows codec extensions are installed.
+                <em>Windows N / KN</em> editions require the optional Media Feature Pack.
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>Will Ipotyva erase my current wallpaper or break Windows Spotlight?</summary>
+            <div class="faq-body">
+              <p>
+                Never. Ipotyva does not overwrite your Windows wallpaper file or registry keys.
+                Clicking <strong>Remove</strong>, <strong>Restore wallpaper</strong>, exiting from the tray, or uninstalling immediately reveals
+                your original desktop background (including Windows Spotlight and Slideshow) intact.
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>Where are settings and logs stored?</summary>
+            <div class="faq-body">
+              <p>
+                Everything stays locally in <code>%LOCALAPPDATA%\Ipotyva</code> — click <strong>Data folder</strong> at the bottom of Settings to open it directly.
+              </p>
+              <p>
+                It holds <code>config.ini</code>, bounded rotating logs in <code>logs\ipotyva.log</code> (max 3 × 256 KB),
+                and optional crash MiniDumps in <code>crash\</code>.
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>How do I uninstall cleanly?</summary>
+            <div class="faq-body">
+              <p>
+                Open <strong>Windows Settings → Apps → Installed apps</strong>, select <strong>Ipotyva</strong>, and click <strong>Uninstall</strong>.
+                The uninstaller stops any running instance (restoring your wallpaper), removes the binary, Start Menu shortcut, and autostart entry.
+              </p>
+            </div>
+          </details>
+
+          <details class="faq-item">
+            <summary>What command-line flags are supported?</summary>
+            <div class="faq-body">
+              <p>Handy for custom shortcuts, scripting, or silent enterprise/LTSC rollouts:</p>
+              <div class="cli-list">
+                <div><code>--settings</code> — Open the Settings window on launch</div>
+                <div><code>--minimized</code> — Start quietly in the system tray</div>
+                <div><code>--video &lt;path&gt;</code> — Override video for the current session</div>
+                <div><code>--scale fill|fit|stretch|center</code> — Override fit mode</div>
+                <div><code>--toggle-pause</code> — Toggle pause on a running instance</div>
+                <div><code>--probe</code> — Print detected desktop topology &amp; monitors</div>
+                <div><code>--quit</code> — Gracefully stop &amp; restore wallpaper</div>
+                <div><code>msiexec /i Ipotyva-x64.msi /qn</code> — Silent per-user install</div>
+              </div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="brand">
+        <img src="../assets/logo.svg" alt="" width="24" height="24">
+        <span>Ipotyva</span>
+        <span style="font-weight:400; color:var(--text-muted); font-size:0.86rem;">· GNU GPL v3.0</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/dudu2611/Ipotyva_wallpaper" target="_blank" rel="noopener">Source code</a>
+        <a href="https://github.com/dudu2611/Ipotyva_wallpaper/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/dudu2611/Ipotyva_wallpaper/blob/main/docs/COMPAT_MATRIX.md" target="_blank" rel="noopener">Compatibility matrix</a>
+        <a href="https://github.com/dudu2611/Ipotyva_wallpaper/issues" target="_blank" rel="noopener">Report a bug</a>
+        <a href="https://github.com/dudu2611/Ipotyva_wallpaper/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
