@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="petalGrad" x1="18" y1="16" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F28C52"/>
+      <stop offset="52%" stop-color="#D94E73"/>
+      <stop offset="100%" stop-color="#8E3B7E"/>
+    </linearGradient>
+    <linearGradient id="leafGrad" x1="20" y1="80" x2="108" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1D755C"/>
+      <stop offset="100%" stop-color="#3DC496"/>
+    </linearGradient>
+  </defs>
+  <!-- Two Verde-Mata leaves cradling lower curves -->
+  <ellipse cx="38" cy="84" rx="22" ry="11" transform="rotate(-32 38 84)" fill="url(#leafGrad)" opacity="0.94"/>
+  <ellipse cx="90" cy="84" rx="22" ry="11" transform="rotate(32 90 84)" fill="url(#leafGrad)" opacity="0.94"/>
+  <!-- Five overlapping Flor do Amanhecer glass petals -->
+  <g fill="url(#petalGrad)" fill-opacity="0.86" stroke="#FFEFF3" stroke-opacity="0.28" stroke-width="1.2">
+    <path d="M64 14 C78 26, 80 48, 64 62 C48 48, 50 26, 64 14 Z"/>
+    <path d="M64 14 C78 26, 80 48, 64 62 C48 48, 50 26, 64 14 Z" transform="rotate(72 64 64)"/>
+    <path d="M64 14 C78 26, 80 48, 64 62 C48 48, 50 26, 64 14 Z" transform="rotate(144 64 64)"/>
+    <path d="M64 14 C78 26, 80 48, 64 62 C48 48, 50 26, 64 14 Z" transform="rotate(216 64 64)"/>
+    <path d="M64 14 C78 26, 80 48, 64 62 C48 48, 50 26, 64 14 Z" transform="rotate(288 64 64)"/>
+  </g>
+  <!-- Dark luminous circular center -->
+  <circle cx="64" cy="64" r="14" fill="#161B22" stroke="#FFEFF3" stroke-opacity="0.25" stroke-width="1.5"/>
+</svg>
