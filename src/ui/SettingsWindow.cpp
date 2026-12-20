@@ -770,7 +770,7 @@ void SettingsWindow::Paint() noexcept
                        D2D1::RectF(kMargin + 50.0f, 16.0f, 180.0f, 44.0f), brush_.Get());
     }
 
-    // Version pill ("v0.1.0")
+    // Version pill ("v1.0.0")
     const D2D1_RECT_F pillRect = {148.0f, 21.0f, 196.0f, 39.0f};
     brush_->SetColor(theme_.pillBg);
     rt_->FillRoundedRectangle(D2D1::RoundedRect(pillRect, 9.0f, 9.0f), brush_.Get());
