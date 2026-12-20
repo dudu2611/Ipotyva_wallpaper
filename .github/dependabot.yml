@@ -1,10 +1,15 @@
 version: 2
 updates:
   # Ipotyva has zero third-party runtime/C++ dependencies; Dependabot tracks
-  # GitHub Actions workflows only.
+  # GitHub Actions workflows only, grouped into a single weekly PR to avoid
+  # merge collisions and artifact-action version skew.
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
     commit-message:
       prefix: "ci"

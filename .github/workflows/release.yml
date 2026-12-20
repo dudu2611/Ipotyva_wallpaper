@@ -29,7 +29,7 @@ jobs:
             devcmd: amd64_arm64
             run_tests: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve release version
         id: ver
@@ -100,7 +100,7 @@ jobs:
           Copy-Item $zipVer "build\dist\Ipotyva-${{ matrix.arch }}-portable.zip" -Force
 
       - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.arch }}
           path: |
@@ -119,7 +119,7 @@ jobs:
       contents: write
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
