@@ -9,6 +9,34 @@ namespace
 
 // Allow a 2 px tolerance for borderless windows with subtle DWM frame rounding.
 constexpr LONG kFullscreenTolerancePx = 2;
+// Allow an 8 px tolerance for maximized windows with subtle DWM border/shadow insets.
+constexpr LONG kMaximizedTolerancePx = 8;
+
+bool IsEligibleAppWindow(const WindowProbe& probe) noexcept
+{
+    if (!probe.visible || probe.minimized || probe.cloaked || probe.isOwnProcess)
+    {
+        return false;
+    }
+    if (IsExcludedShellClass(probe.className))
+    {
+        return false;
+    }
+
+    // Ignore click-through transparent overlays (NVIDIA/AMD/Discord/Game Bar overlays).
+    constexpr LONG_PTR kClickThroughOverlay = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    if ((probe.exStyle & kClickThroughOverlay) == kClickThroughOverlay)
+    {
+        return false;
+    }
+
+    // Ignore tool windows unless they somehow cover the full monitor without WS_EX_NOACTIVATE.
+    if ((probe.exStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) == (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE))
+    {
+        return false;
+    }
+    return true;
+}
 
 } // namespace
 
@@ -42,6 +70,10 @@ PauseReason EvaluatePlaybackPolicy(const PolicyConfig& config, const SystemSigna
     {
         return PauseReason::FullscreenApp;
     }
+    if (config.pauseOnMaximized && signals.maximizedApp)
+    {
+        return PauseReason::MaximizedApp;
+    }
     return PauseReason::None;
 }
 
@@ -55,24 +87,7 @@ bool IsExcludedShellClass(std::wstring_view className) noexcept
 
 bool IsFullscreenWindow(const WindowProbe& probe) noexcept
 {
-    if (!probe.visible || probe.minimized || probe.cloaked || probe.isOwnProcess)
-    {
-        return false;
-    }
-    if (IsExcludedShellClass(probe.className))
-    {
-        return false;
-    }
-
-    // Ignore click-through transparent overlays (NVIDIA/AMD/Discord/Game Bar overlays).
-    constexpr LONG_PTR kClickThroughOverlay = WS_EX_LAYERED | WS_EX_TRANSPARENT;
-    if ((probe.exStyle & kClickThroughOverlay) == kClickThroughOverlay)
-    {
-        return false;
-    }
-
-    // Ignore tool windows unless they somehow cover the full monitor without WS_EX_NOACTIVATE.
-    if ((probe.exStyle & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)) == (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE))
+    if (!IsEligibleAppWindow(probe))
     {
         return false;
     }
@@ -89,6 +104,40 @@ bool IsFullscreenWindow(const WindowProbe& probe) noexcept
     const bool coversTop = probe.windowRect.top <= (probe.monitorRect.top + kFullscreenTolerancePx);
     const bool coversRight = probe.windowRect.right >= (probe.monitorRect.right - kFullscreenTolerancePx);
     const bool coversBottom = probe.windowRect.bottom >= (probe.monitorRect.bottom - kFullscreenTolerancePx);
+    return coversLeft && coversTop && coversRight && coversBottom;
+}
+
+bool IsMaximizedWindow(const WindowProbe& probe) noexcept
+{
+    if (!IsEligibleAppWindow(probe) || probe.translucent)
+    {
+        return false;
+    }
+
+    RECT target = probe.workArea;
+    if ((target.right - target.left) <= 0 || (target.bottom - target.top) <= 0)
+    {
+        target = probe.monitorRect;
+    }
+
+    const LONG targetW = target.right - target.left;
+    const LONG targetH = target.bottom - target.top;
+    if (targetW <= 0 || targetH <= 0)
+    {
+        return false;
+    }
+
+    const LONG winW = probe.windowRect.right - probe.windowRect.left;
+    const LONG winH = probe.windowRect.bottom - probe.windowRect.top;
+    if (probe.zoomed && winW >= (targetW * 3) / 4 && winH >= (targetH * 3) / 4)
+    {
+        return true;
+    }
+
+    const bool coversLeft = probe.windowRect.left <= (target.left + kMaximizedTolerancePx);
+    const bool coversTop = probe.windowRect.top <= (target.top + kMaximizedTolerancePx);
+    const bool coversRight = probe.windowRect.right >= (target.right - kMaximizedTolerancePx);
+    const bool coversBottom = probe.windowRect.bottom >= (target.bottom - kMaximizedTolerancePx);
     return coversLeft && coversTop && coversRight && coversBottom;
 }
 
@@ -112,6 +161,8 @@ const wchar_t* PauseReasonName(PauseReason reason) noexcept
         return L"BatteryOrPowerSaver";
     case PauseReason::FullscreenApp:
         return L"FullscreenApp";
+    case PauseReason::MaximizedApp:
+        return L"MaximizedApp";
     }
     return L"Unknown";
 }

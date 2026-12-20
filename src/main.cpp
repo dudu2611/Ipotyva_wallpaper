@@ -69,15 +69,23 @@ ParsedCli ParseCommandLine() noexcept
         {
             cli.togglePause = true;
         }
+        else if (arg == L"--minimized")
+        {
+            cli.appOptions.startMinimized = true;
+        }
+        else if (arg == L"--settings")
+        {
+            cli.appOptions.openSettingsOnStart = true;
+        }
         else if (arg == L"--video" && (i + 1) < argc)
         {
-            cli.appOptions.videoPath = argv.Get()[++i];
+            cli.appOptions.videoOverride = std::wstring(argv.Get()[++i]);
         }
         else if (arg == L"--scale" && (i + 1) < argc)
         {
             if (const auto parsed = ipotyva::render::ParseScaleMode(argv.Get()[++i]))
             {
-                cli.appOptions.scaleMode = *parsed;
+                cli.appOptions.scaleOverride = *parsed;
             }
             else
             {

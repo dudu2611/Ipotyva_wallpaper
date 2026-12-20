@@ -9,6 +9,7 @@
 #include <wtsapi32.h>
 
 #include <cstring>
+#include <vector>
 
 namespace ipotyva::policy
 {
@@ -17,7 +18,9 @@ namespace
 
 // Separate timer ID range from App's timers (1, 2).
 constexpr UINT_PTR kTimerFullscreenRecheck = 101;
+constexpr UINT_PTR kTimerOcclusionDebounce = 102;
 constexpr UINT kFullscreenRecheckMs = 300;
+constexpr UINT kOcclusionDebounceMs = 120;
 
 // UI-thread singleton pointer for WINEVENTPROC (which carries no user-data parameter).
 PlaybackPolicy* g_activePolicy = nullptr;
@@ -33,50 +36,70 @@ bool QueryShellNotificationFullscreen() noexcept
            state == QUNS_PRESENTATION_MODE || state == QUNS_NOT_PRESENT;
 }
 
-bool ProbeForegroundFullscreen() noexcept
+bool PopulateWindowProbe(HWND hwnd, wchar_t* classBuf, std::size_t classCap, WindowProbe& probe,
+                         HMONITOR& outMonitor) noexcept
 {
-    const HWND fg = ::GetForegroundWindow();
-    if (!fg || !::IsWindow(fg))
+    probe = {};
+    outMonitor = nullptr;
+    if (!hwnd || !::IsWindow(hwnd))
     {
         return false;
     }
 
-    WindowProbe probe{};
-    probe.visible = ::IsWindowVisible(fg) != FALSE;
-    probe.minimized = ::IsIconic(fg) != FALSE;
+    probe.visible = ::IsWindowVisible(hwnd) != FALSE;
+    probe.minimized = ::IsIconic(hwnd) != FALSE;
     if (!probe.visible || probe.minimized)
     {
         return false;
     }
 
-    DWORD fgPid = 0;
-    ::GetWindowThreadProcessId(fg, &fgPid);
-    probe.isOwnProcess = (fgPid == ::GetCurrentProcessId());
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(hwnd, &pid);
+    probe.isOwnProcess = (pid == ::GetCurrentProcessId());
+    if (probe.isOwnProcess)
+    {
+        return false;
+    }
 
     DWORD cloaked = 0;
-    if (SUCCEEDED(::DwmGetWindowAttribute(fg, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))))
+    if (SUCCEEDED(::DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))))
     {
         probe.cloaked = (cloaked != 0);
     }
+    if (probe.cloaked)
+    {
+        return false;
+    }
 
-    wchar_t classBuf[128]{};
-    const int classLen = ::GetClassNameW(fg, classBuf, ARRAYSIZE(classBuf));
+    const int classLen = ::GetClassNameW(hwnd, classBuf, static_cast<int>(classCap));
     probe.className = (classLen > 0) ? std::wstring_view(classBuf, static_cast<std::size_t>(classLen))
                                      : std::wstring_view{};
 
-    probe.style = ::GetWindowLongPtrW(fg, GWL_STYLE);
-    probe.exStyle = ::GetWindowLongPtrW(fg, GWL_EXSTYLE);
+    probe.style = ::GetWindowLongPtrW(hwnd, GWL_STYLE);
+    probe.exStyle = ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    probe.zoomed = ::IsZoomed(hwnd) != FALSE;
 
-    if (FAILED(::DwmGetWindowAttribute(fg, DWMWA_EXTENDED_FRAME_BOUNDS, &probe.windowRect,
+    if ((probe.exStyle & WS_EX_LAYERED) != 0)
+    {
+        BYTE alpha = 255;
+        DWORD flags = 0;
+        if (::GetLayeredWindowAttributes(hwnd, nullptr, &alpha, &flags) && (flags & LWA_ALPHA) != 0 &&
+            alpha < 250)
+        {
+            probe.translucent = true;
+        }
+    }
+
+    if (FAILED(::DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &probe.windowRect,
                                        sizeof(probe.windowRect))))
     {
-        if (!::GetWindowRect(fg, &probe.windowRect))
+        if (!::GetWindowRect(hwnd, &probe.windowRect))
         {
             return false;
         }
     }
 
-    const HMONITOR mon = ::MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+    const HMONITOR mon = ::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     if (!mon)
     {
         return false;
@@ -88,8 +111,89 @@ bool ProbeForegroundFullscreen() noexcept
         return false;
     }
     probe.monitorRect = mi.rcMonitor;
+    probe.workArea = mi.rcWork;
+    outMonitor = mon;
+    return true;
+}
 
+bool ProbeForegroundFullscreen() noexcept
+{
+    const HWND fg = ::GetForegroundWindow();
+    wchar_t classBuf[128]{};
+    WindowProbe probe{};
+    HMONITOR mon = nullptr;
+    if (!PopulateWindowProbe(fg, classBuf, ARRAYSIZE(classBuf), probe, mon))
+    {
+        return false;
+    }
     return IsFullscreenWindow(probe);
+}
+
+struct OcclusionContext
+{
+    std::vector<HMONITOR> monitors;
+    std::vector<bool> occluded;
+    std::size_t occludedCount = 0;
+};
+
+BOOL CALLBACK CollectMonitorProc(HMONITOR hMon, HDC, LPRECT, LPARAM lParam) noexcept
+{
+    auto* ctx = reinterpret_cast<OcclusionContext*>(lParam);
+    try
+    {
+        ctx->monitors.push_back(hMon);
+        ctx->occluded.push_back(false);
+    }
+    catch (...)
+    {
+        return FALSE;
+    }
+    return TRUE;
+}
+
+BOOL CALLBACK CheckMaximizedWindowProc(HWND hwnd, LPARAM lParam) noexcept
+{
+    auto* ctx = reinterpret_cast<OcclusionContext*>(lParam);
+    wchar_t classBuf[128]{};
+    WindowProbe probe{};
+    HMONITOR mon = nullptr;
+    if (!PopulateWindowProbe(hwnd, classBuf, ARRAYSIZE(classBuf), probe, mon))
+    {
+        return TRUE;
+    }
+
+    if (IsMaximizedWindow(probe) || IsFullscreenWindow(probe))
+    {
+        for (std::size_t i = 0; i < ctx->monitors.size(); ++i)
+        {
+            if (ctx->monitors[i] == mon)
+            {
+                if (!ctx->occluded[i])
+                {
+                    ctx->occluded[i] = true;
+                    ++ctx->occludedCount;
+                }
+                break;
+            }
+        }
+        if (ctx->occludedCount >= ctx->monitors.size())
+        {
+            return FALSE; // All active monitors are fully occluded; stop early.
+        }
+    }
+    return TRUE;
+}
+
+bool ProbeAllMonitorsMaximizedOccluded() noexcept
+{
+    OcclusionContext ctx{};
+    (void)::EnumDisplayMonitors(nullptr, nullptr, &CollectMonitorProc, reinterpret_cast<LPARAM>(&ctx));
+    if (ctx.monitors.empty())
+    {
+        return false;
+    }
+    (void)::EnumWindows(&CheckMaximizedWindowProc, reinterpret_cast<LPARAM>(&ctx));
+    return ctx.occludedCount >= ctx.monitors.size();
 }
 
 } // namespace
@@ -151,7 +255,9 @@ void PlaybackPolicy::Initialize(HWND hostHwnd, const PolicyConfig& config, State
         IPO_LOG_WARN(L"RegisterShellHookWindow failed (error %lu)", ::GetLastError());
     }
 
-    // 4) Low-noise out-of-context WinEvent hooks (zero DLL injection, zero mouse/scroll traffic).
+    // 4) Low-noise out-of-context WinEvent hooks (zero DLL injection).
+    // EVENT_OBJECT_LOCATIONCHANGE catches titlebar Maximize/Restore (SC_MAXIMIZE/SC_RESTORE)
+    // and is pre-filtered in 3 instructions to top-level OBJID_WINDOW changes + 120 ms debounce.
     constexpr DWORD kHookFlags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
     hookForeground_.Reset(::SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
                                             &PlaybackPolicy::WinEventProc, 0, 0, kHookFlags));
@@ -159,13 +265,16 @@ void PlaybackPolicy::Initialize(HWND hostHwnd, const PolicyConfig& config, State
                                           &PlaybackPolicy::WinEventProc, 0, 0, kHookFlags));
     hookMoveSizeEnd_.Reset(::SetWinEventHook(EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZEEND, nullptr,
                                              &PlaybackPolicy::WinEventProc, 0, 0, kHookFlags));
+    hookLocationChange_.Reset(::SetWinEventHook(EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE,
+                                                nullptr, &PlaybackPolicy::WinEventProc, 0, 0, kHookFlags));
 
     RefreshPowerAndRemoteState();
-    RefreshFullscreenState();
+    RefreshWindowOcclusionState();
 
-    IPO_LOG_INFO(L"PlaybackPolicy initialized (initial pause reason: %s, battery=%d, saver=%d, rdp=%d, fs=%d)",
+    IPO_LOG_INFO(L"PlaybackPolicy initialized (initial pause reason: %s, battery=%d, saver=%d, rdp=%d, fs=%d, max=%d)",
                  PauseReasonName(activeReason_), signals_.onBattery ? 1 : 0, signals_.batterySaver ? 1 : 0,
-                 signals_.remoteSession ? 1 : 0, signals_.fullscreenApp ? 1 : 0);
+                 signals_.remoteSession ? 1 : 0, signals_.fullscreenApp ? 1 : 0,
+                 signals_.maximizedApp ? 1 : 0);
 }
 
 void PlaybackPolicy::Shutdown() noexcept
@@ -175,6 +284,7 @@ void PlaybackPolicy::Shutdown() noexcept
         g_activePolicy = nullptr;
     }
 
+    hookLocationChange_.Reset();
     hookMoveSizeEnd_.Reset();
     hookMinimize_.Reset();
     hookForeground_.Reset();
@@ -186,6 +296,7 @@ void PlaybackPolicy::Shutdown() noexcept
     if (hostHwnd_ && ::IsWindow(hostHwnd_))
     {
         ::KillTimer(hostHwnd_, kTimerFullscreenRecheck);
+        ::KillTimer(hostHwnd_, kTimerOcclusionDebounce);
         if (shellHookRegistered_)
         {
             (void)::DeregisterShellHookWindow(hostHwnd_);
@@ -210,7 +321,7 @@ bool PlaybackPolicy::HandleWindowMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
         switch (wParam)
         {
         case HSHELL_RUDEAPPACTIVATED:
-            RefreshFullscreenState();
+            RefreshWindowOcclusionState();
             ScheduleFullscreenRecheck();
             return true;
 
@@ -218,7 +329,7 @@ bool PlaybackPolicy::HandleWindowMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
         case HSHELL_WINDOWDESTROYED:
         case HSHELL_WINDOWREPLACED:
         case HSHELL_ENDTASK:
-            RefreshFullscreenState();
+            RefreshWindowOcclusionState();
             ScheduleFullscreenRecheck();
             return true;
 
@@ -244,7 +355,7 @@ bool PlaybackPolicy::HandleWindowMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
         case WTS_REMOTE_CONNECT:
             signals_.sessionLocked = false;
             signals_.remoteSession = (::GetSystemMetrics(SM_REMOTESESSION) != 0);
-            RefreshFullscreenState();
+            RefreshWindowOcclusionState();
             return true;
 
         default:
@@ -263,7 +374,7 @@ bool PlaybackPolicy::HandleWindowMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
         case PBT_APMRESUMESUSPEND:
             signals_.systemSuspended = false;
             RefreshPowerAndRemoteState();
-            RefreshFullscreenState();
+            RefreshWindowOcclusionState();
             return true;
 
         case PBT_APMPOWERSTATUSCHANGE:
@@ -309,7 +420,13 @@ bool PlaybackPolicy::HandleWindowMessage(HWND hwnd, UINT msg, WPARAM wParam, LPA
         if (wParam == kTimerFullscreenRecheck)
         {
             ::KillTimer(hwnd, kTimerFullscreenRecheck);
-            RefreshFullscreenState();
+            RefreshWindowOcclusionState();
+            return true;
+        }
+        if (wParam == kTimerOcclusionDebounce)
+        {
+            ::KillTimer(hwnd, kTimerOcclusionDebounce);
+            RefreshWindowOcclusionState();
             return true;
         }
         return false;
@@ -334,18 +451,18 @@ void PlaybackPolicy::OnExplorerRestarted() noexcept
     {
         shellHookRegistered_ = true;
     }
-    RefreshFullscreenState();
+    RefreshWindowOcclusionState();
 }
 
 void PlaybackPolicy::OnDisplayChanged() noexcept
 {
-    RefreshFullscreenState();
+    RefreshWindowOcclusionState();
 }
 
 void PlaybackPolicy::SetConfig(const PolicyConfig& config) noexcept
 {
     config_ = config;
-    ReevaluateAndNotify();
+    RefreshWindowOcclusionState();
 }
 
 void PlaybackPolicy::SetUserPaused(bool paused) noexcept
@@ -374,9 +491,17 @@ void PlaybackPolicy::RefreshPowerAndRemoteState() noexcept
     signals_.remoteSession = (::GetSystemMetrics(SM_REMOTESESSION) != 0);
 }
 
-void PlaybackPolicy::RefreshFullscreenState() noexcept
+void PlaybackPolicy::RefreshWindowOcclusionState() noexcept
 {
     signals_.fullscreenApp = QueryShellNotificationFullscreen() || ProbeForegroundFullscreen();
+    if (config_.pauseOnMaximized && !signals_.fullscreenApp)
+    {
+        signals_.maximizedApp = ProbeAllMonitorsMaximizedOccluded();
+    }
+    else
+    {
+        signals_.maximizedApp = false;
+    }
     ReevaluateAndNotify();
 }
 
@@ -386,6 +511,15 @@ void PlaybackPolicy::ScheduleFullscreenRecheck() noexcept
     {
         // Single one-shot recheck for games that enter borderless fullscreen ~200 ms after focus.
         ::SetTimer(hostHwnd_, kTimerFullscreenRecheck, kFullscreenRecheckMs, nullptr);
+    }
+}
+
+void PlaybackPolicy::ScheduleOcclusionDebounce() noexcept
+{
+    if (hostHwnd_ && ::IsWindow(hostHwnd_))
+    {
+        // Coalesces window drag / maximize / restore location events into a single evaluation.
+        ::SetTimer(hostHwnd_, kTimerOcclusionDebounce, kOcclusionDebounceMs, nullptr);
     }
 }
 
@@ -415,18 +549,35 @@ void PlaybackPolicy::ReevaluateAndNotify() noexcept
     }
 }
 
-void CALLBACK PlaybackPolicy::WinEventProc(HWINEVENTHOOK, DWORD event, HWND, LONG idObject, LONG, DWORD,
-                                           DWORD) noexcept
+void CALLBACK PlaybackPolicy::WinEventProc(HWINEVENTHOOK, DWORD event, HWND hwnd, LONG idObject,
+                                           LONG idChild, DWORD, DWORD) noexcept
 {
     if (!g_activePolicy)
     {
+        return;
+    }
+    if (event == EVENT_OBJECT_LOCATIONCHANGE)
+    {
+        if (idObject != OBJID_WINDOW || idChild != CHILDID_SELF || !hwnd)
+        {
+            return;
+        }
+        if (!g_activePolicy->config_.pauseOnMaximized)
+        {
+            return;
+        }
+        if (!::IsWindowVisible(hwnd) || (::GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CHILD) != 0)
+        {
+            return;
+        }
+        g_activePolicy->ScheduleOcclusionDebounce();
         return;
     }
     if (idObject != OBJID_WINDOW && event != EVENT_SYSTEM_FOREGROUND)
     {
         return;
     }
-    g_activePolicy->RefreshFullscreenState();
+    g_activePolicy->RefreshWindowOcclusionState();
     if (event == EVENT_SYSTEM_FOREGROUND)
     {
         g_activePolicy->ScheduleFullscreenRecheck();
