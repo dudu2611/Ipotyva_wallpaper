@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Ipotyva contributors -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+
+  <Package Name="Ipotyva"
+           Manufacturer="Ipotyva contributors"
+           Version="$(var.Version)"
+           UpgradeCode="A9C2F1E8-4B73-4F2A-9D6E-8E51B7C4A201"
+           Scope="perUser"
+           Compressed="yes">
+
+    <SummaryInformation Description="Ipotyva — Lightweight, hardened video wallpaper for Windows 10 and 11" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+
+    <!-- Gracefully close any running Ipotyva instance (restoring original wallpaper) before file ops. -->
+    <util:CloseApplication Id="CloseRunningIpotyva"
+                           Target="Ipotyva.exe"
+                           CloseMessage="yes"
+                           Timeout="5"
+                           RebootPrompt="no" />
+
+    <!-- Add/Remove Programs icon and project metadata -->
+    <Icon Id="AppIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/dudu2611/Ipotyva_wallpaper" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/dudu2611/Ipotyva_wallpaper" />
+
+    <!-- Branded WiX UI (Flor do Amanhecer + Verde-Mata banners & GPL-3.0 license) -->
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.BannerTop)" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.BannerDialog)" />
+    <ui:WixUI Id="WixUI_Minimal" />
+
+    <!-- Per-user installation under %LOCALAPPDATA%\Programs\Ipotyva (no UAC elevation required) -->
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Ipotyva" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="3B6E4A19-82D1-4C5E-9F0A-7D14E6B2C801">
+        <File Id="IpotyvaExe" Source="$(var.BinPath)" Name="Ipotyva.exe" />
+        <File Id="LicenseFile" Source="$(var.LicenseFile)" Name="LICENSE.txt" />
+        <!-- Per-user KeyPath + clean removal of install directory on uninstall -->
+        <RegistryValue Root="HKCU"
+                       Key="Software\Ipotyva"
+                       Name="InstalledVersion"
+                       Type="string"
+                       Value="$(var.Version)"
+                       KeyPath="yes" />
+        <RemoveRegistryKey Root="HKCU"
+                           Key="Software\Ipotyva"
+                           Action="removeOnUninstall" />
+        <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="ShortcutComponents" Directory="ProgramMenuFolder">
+      <Component Id="StartMenuShortcut" Guid="8E41F2B5-3C9A-4D7E-B612-5A9F0E3D7C02">
+        <Shortcut Id="IpotyvaStartMenuShortcut"
+                  Name="Ipotyva"
+                  Description="Lightweight video wallpaper for Windows 10 and 11"
+                  Target="[INSTALLFOLDER]Ipotyva.exe"
+                  WorkingDirectory="INSTALLFOLDER"
+                  Icon="AppIcon.ico" />
+        <RegistryValue Root="HKCU"
+                       Key="Software\Ipotyva"
+                       Name="StartMenuShortcut"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="Ipotyva" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+      <ComponentGroupRef Id="ShortcutComponents" />
+    </Feature>
+
+    <!-- Remove optional HKCU\...\Run autostart value cleanly on full uninstall (never during upgrades). -->
+    <CustomAction Id="RemoveAutostartOnUninstall"
+                  FileRef="IpotyvaExe"
+                  ExeCommand="--remove-autostart"
+                  Execute="immediate"
+                  Impersonate="yes"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="RemoveAutostartOnUninstall"
+              Before="RemoveFiles"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

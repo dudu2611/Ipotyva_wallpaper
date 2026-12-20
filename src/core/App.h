@@ -79,9 +79,11 @@ private:
 
     HINSTANCE instance_ = nullptr;
     AppOptions options_{};
+    std::wstring appDataDir_;
     config::AppConfig config_{};
     bool autostartEnabled_ = false;
     bool mediaError_ = false;
+    bool ecoQosActive_ = false;
     ui::VideoMetadata videoMeta_{};
 
     util::UniqueWindow hostWindow_;

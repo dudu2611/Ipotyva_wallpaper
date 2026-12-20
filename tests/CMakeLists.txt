@@ -1,6 +1,7 @@
 add_executable(ipotyva_tests
     ConfigAndI18nTests.cpp
     DesktopTopologyTests.cpp
+    DiagnosticsTests.cpp
     MonitorManagerTests.cpp
     PlaybackPolicyTests.cpp
     ScaleLayoutTests.cpp

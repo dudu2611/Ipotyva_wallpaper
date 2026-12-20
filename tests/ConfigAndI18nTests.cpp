@@ -6,12 +6,15 @@
 #include "i18n/Strings.h"
 #include "ui/VideoThumbnail.h"
 
+#include <windows.h>
+
+#include <cstdint>
 #include <cwchar>
 
 IPO_TEST(Config_RoundTripFullUnicode)
 {
     ipotyva::config::AppConfig in{};
-    in.videoPath = L"C:\\Users\\Eduardo\\Vídeos\\aurora #1 (100%).mp4";
+    in.videoPath = L"C:\\Users\\User\\Vídeos\\aurora #1 (100%).mp4";
     in.scaleMode = ipotyva::render::ScaleMode::Fit;
     in.policy.pauseOnFullscreen = true;
     in.policy.pauseOnMaximized = false;
@@ -112,4 +115,71 @@ IPO_TEST(VideoMetadata_FormatsBothLocales)
     const std::wstring en = ipotyva::ui::FormatVideoMetadataLine(meta, /*portugueseDecimal=*/false);
     IPO_CHECK(pt == L"1920\u00D71080 \u00B7 30 fps \u00B7 H.264 \u00B7 14,2 MB");
     IPO_CHECK(en == L"1920\u00D71080 \u00B7 30 fps \u00B7 H.264 \u00B7 14.2 MB");
+}
+
+IPO_TEST(Config_DeterministicFuzzTorture)
+{
+    // Deterministic xorshift64* fuzzer exercising 512 adversarial/corrupt/binary INI payloads
+    // to verify ParseConfigIni and SerializeConfigIni never crash, throw, or violate invariants.
+    std::uint64_t state = 0x9E3779B97F4A7C15ULL;
+    const auto nextByte = [&state]() noexcept -> char {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        return static_cast<char>((state * 0x2545F4914F6CDD1DULL) >> 56);
+    };
+
+    constexpr const char* kTokens[] = {
+        "[video]\n", "[policy]\n", "[ui]\n", "path=", "scale=", "language=",
+        "pause_on_fullscreen=", "pause_on_maximized=", "pause_on_battery=", "pause_on_rdp=",
+        "\xEF\xBB\xBF", "\r\n", "\0", ";comment\n", "#comment\n", "fill", "fit", "stretch",
+        "center", "pt-BR", "en-US", "auto", "0", "1", "true", "false", "\xFF\xFE\xC3\x28",
+    };
+
+    for (int iter = 0; iter < 512; ++iter)
+    {
+        std::string payload;
+        const std::size_t len = static_cast<std::size_t>(static_cast<unsigned char>(nextByte())) * 4 + 1;
+        payload.reserve(len);
+        if ((iter & 1) == 0)
+        {
+            // Structured mutation: splice valid tokens with random corrupt bytes.
+            for (int parts = 0; parts < 12; ++parts)
+            {
+                const std::size_t idx =
+                    static_cast<std::size_t>(static_cast<unsigned char>(nextByte())) % ARRAYSIZE(kTokens);
+                payload += kTokens[idx];
+                payload.push_back(nextByte());
+            }
+        }
+        else
+        {
+            // Pure binary noise including embedded NULs and invalid UTF-8 sequences.
+            for (std::size_t i = 0; i < len; ++i)
+            {
+                payload.push_back(nextByte());
+            }
+        }
+
+        const ipotyva::config::AppConfig parsed = ipotyva::config::ParseConfigIni(payload);
+        // Invariant: parsed video path must never contain embedded NULs or exceed max value size.
+        IPO_CHECK(parsed.videoPath.find(L'\0') == std::wstring::npos);
+        IPO_CHECK(parsed.videoPath.size() <= 4096);
+
+        // Invariant: serializing any parsed config and reparsing must always be idempotent.
+        const std::string serialized = ipotyva::config::SerializeConfigIni(parsed);
+        const ipotyva::config::AppConfig reparsed = ipotyva::config::ParseConfigIni(serialized);
+        IPO_CHECK(reparsed.scaleMode == parsed.scaleMode);
+        IPO_CHECK(reparsed.language == parsed.language);
+        IPO_CHECK(reparsed.policy.pauseOnFullscreen == parsed.policy.pauseOnFullscreen);
+        IPO_CHECK(reparsed.policy.pauseOnMaximized == parsed.policy.pauseOnMaximized);
+        IPO_CHECK(reparsed.policy.pauseOnBattery == parsed.policy.pauseOnBattery);
+        IPO_CHECK(reparsed.policy.pauseOnRemoteSession == parsed.policy.pauseOnRemoteSession);
+    }
+
+    // Oversized input (> kMaxConfigBytes) must truncate safely without OOM or hang.
+    std::string oversized(ipotyva::config::kMaxConfigBytes + 4096, 'X');
+    oversized.insert(0, "[policy]\npause_on_battery=0\n");
+    const auto cfg = ipotyva::config::ParseConfigIni(oversized);
+    IPO_CHECK(!cfg.policy.pauseOnBattery);
 }

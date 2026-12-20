@@ -1,0 +1,129 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 0.1.0)'
+        required: true
+        default: '0.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-package:
+    name: Build & Package (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            devcmd: amd64
+            run_tests: true
+          - arch: arm64
+            devcmd: amd64_arm64
+            run_tests: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $v = "${{ inputs.version }}"
+          } else {
+            $v = "${{ github.ref_name }}".TrimStart('v')
+          }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Invalid semantic version: $v (expected X.Y.Z)"
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Packaging Ipotyva v$v (${{ matrix.arch }})"
+
+      - name: Set up MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ matrix.devcmd }}
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.arch }}
+
+      - name: Build Release
+        run: cmake --build --preset ${{ matrix.arch }}-release
+
+      - name: Run unit tests
+        if: matrix.run_tests
+        run: ctest --preset x64-release
+
+      - name: Install WiX Toolset v6.0.2 CLI & extensions
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 6.0.2
+          $wix = "$env:USERPROFILE\.dotnet\tools\wix.exe"
+          & $wix extension add --global WixToolset.UI.wixext/6.0.2
+          & $wix extension add --global WixToolset.Util.wixext/6.0.2
+
+      - name: Build MSI installer
+        shell: pwsh
+        run: |
+          $wix = "$env:USERPROFILE\.dotnet\tools\wix.exe"
+          .\installer\build_msi.ps1 -Arch ${{ matrix.arch }} -Version ${{ steps.ver.outputs.version }} -WixExe $wix
+
+      - name: Create portable ZIP archive
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $stage = "build\portable-${{ matrix.arch }}"
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item "build\${{ matrix.arch }}\src\Release\Ipotyva.exe" $stage
+          Copy-Item "LICENSE" "$stage\LICENSE.txt"
+          Copy-Item "README.md" "$stage\README.md"
+          Compress-Archive -Path "$stage\*" -DestinationPath "build\dist\Ipotyva-$v-${{ matrix.arch }}-portable.zip" -Force
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.arch }}
+          path: |
+            build/dist/Ipotyva-${{ steps.ver.outputs.version }}-${{ matrix.arch }}.msi
+            build/dist/Ipotyva-${{ steps.ver.outputs.version }}-${{ matrix.arch }}-portable.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build-and-package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $lines = Get-ChildItem dist -File | Sort-Object Name | ForEach-Object {
+            $h = (Get-FileHash -Path $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$h  $($_.Name)"
+          }
+          $lines | Set-Content -Path dist\SHA256SUMS.txt -Encoding ascii
+          Get-Content dist\SHA256SUMS.txt
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          gh release create $tag dist/* `
+            --title "Ipotyva $tag" `
+            --generate-notes `
+            --draft

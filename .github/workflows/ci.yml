@@ -47,7 +47,17 @@ jobs:
         if: matrix.run_tests
         run: ctest --preset x64-${{ matrix.config == 'Debug' && 'debug' || 'release' }}
 
-      - name: Upload binaries
+      - name: Build MSI installer
+        if: matrix.config == 'Release'
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 6.0.2
+          $wix = "$env:USERPROFILE\.dotnet\tools\wix.exe"
+          & $wix extension add --global WixToolset.UI.wixext/6.0.2
+          & $wix extension add --global WixToolset.Util.wixext/6.0.2
+          .\installer\build_msi.ps1 -Arch ${{ matrix.arch }} -Version 0.1.0 -WixExe $wix
+
+      - name: Upload binaries & MSI
         if: matrix.config == 'Release'
         uses: actions/upload-artifact@v4
         with:
@@ -55,6 +65,7 @@ jobs:
           path: |
             build/${{ matrix.arch }}/src/Release/Ipotyva.exe
             build/${{ matrix.arch }}/src/Release/Ipotyva.pdb
+            build/dist/Ipotyva-0.1.0-${{ matrix.arch }}.msi
           if-no-files-found: error
 
   analyze:

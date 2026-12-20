@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Ipotyva contributors
 //
-// Minimal diagnostics logger. M0: OutputDebugString only (visible in DebugView / debugger).
-// M6 adds a rotating file sink in %LOCALAPPDATA%\Ipotyva\logs.
+// Thread-safe diagnostics logger with OutputDebugStringW output and bounded rotating
+// UTF-8 file sink in %LOCALAPPDATA%\Ipotyva\logs\ipotyva.log (max 3 x 256 KB).
 #pragma once
+
+#include <cstddef>
+#include <string_view>
 
 namespace ipotyva::diag
 {
@@ -16,7 +19,17 @@ enum class Level
     Error,
 };
 
-// printf-style formatting (wide). Truncates safely at 1024 characters.
+// Enables rotating UTF-8 file logging under `logDir` (creates directory if needed).
+// Safe to omit (e.g. in CLI probe/quit helpers or unit tests), in which case logs go to OutputDebugStringW only.
+bool InitializeFileLogging(std::wstring_view logDir, std::size_t maxFileBytes = 256 * 1024) noexcept;
+
+// Flushes and closes the active log file handle.
+void ShutdownFileLogging() noexcept;
+
+// Logs app version, CPU architecture, and true Windows build number (via ntdll!RtlGetVersion).
+void LogSystemBanner() noexcept;
+
+// printf-style formatting (wide). Truncates safely at 1024 characters. Never throws.
 void Log(Level level, const wchar_t* format, ...) noexcept;
 
 } // namespace ipotyva::diag

@@ -3,8 +3,10 @@
 #include "core/App.h"
 
 #include "core/Identifiers.h"
+#include "diag/CrashHandler.h"
 #include "diag/Log.h"
 #include "sys/Autostart.h"
+#include "sys/Hardening.h"
 #include "ui/Theme.h"
 
 #include <shellapi.h>
@@ -31,6 +33,12 @@ int App::Run(HINSTANCE instance, const AppOptions& options) noexcept
     options_ = options;
 
     ui::RefreshAppDarkModeSupport();
+
+    appDataDir_ = config::GetAppDataDir();
+    if (!appDataDir_.empty())
+    {
+        (void)diag::CheckAndRecoverDirtyShutdown(appDataDir_);
+    }
 
     // Load persisted configuration and apply any CLI overrides (session-only unless changed in UI).
     config_ = config::LoadConfig();
@@ -103,6 +111,7 @@ int App::Run(HINSTANCE instance, const AppOptions& options) noexcept
     playbackPolicy_.Shutdown();
     videoRenderer_.Stop();
     desktopHost_.Detach();
+    diag::ClearDesktopSessionActive(appDataDir_);
     IPO_LOG_INFO(L"Ipotyva exiting");
     return static_cast<int>(msg.wParam);
 }
@@ -277,6 +286,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
             playbackPolicy_.Shutdown();
             videoRenderer_.Stop();
             desktopHost_.Detach();
+            diag::ClearDesktopSessionActive(appDataDir_);
         }
         return 0;
 
@@ -292,6 +302,7 @@ LRESULT App::HandleMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) no
         playbackPolicy_.Shutdown();
         videoRenderer_.Stop();
         desktopHost_.Detach();
+        diag::ClearDesktopSessionActive(appDataDir_);
         ::PostQuitMessage(0);
         return 0;
 
@@ -552,9 +563,16 @@ ui::SettingsCallbacks App::BuildSettingsCallbacks() noexcept
 
 void App::RefreshTrayAndSettings(bool thumbnailChanged) noexcept
 {
+    const ui::TrayState trayState = ComputeTrayState();
+    const bool wantEcoQos = (trayState != ui::TrayState::Active);
+    if (wantEcoQos != ecoQosActive_)
+    {
+        ecoQosActive_ = wantEcoQos;
+        sys::SetIdleEcoQos(ecoQosActive_);
+    }
+
     const ui::ThemePalette palette = ui::QueryThemePalette();
-    trayIcon_.Update(ComputeTrayState(), playbackPolicy_.ActivePauseReason(), config_.language,
-                     palette.darkTaskbar);
+    trayIcon_.Update(trayState, playbackPolicy_.ActivePauseReason(), config_.language, palette.darkTaskbar);
     try
     {
         settingsWindow_.UpdateState(BuildSettingsState(), thumbnailChanged);
@@ -593,6 +611,7 @@ void App::AttachDesktop() noexcept
 
     if (attached)
     {
+        diag::MarkDesktopSessionActive(appDataDir_);
         reattachAttempt_ = 0;
         if (hostWindow_)
         {
@@ -618,6 +637,7 @@ void App::DetachDesktopSafely() noexcept
         videoRenderer_.SyncSurfaces({}, /*waitForCompletion=*/true);
     }
     desktopHost_.Detach();
+    diag::ClearDesktopSessionActive(appDataDir_);
 }
 
 void App::ReconcileDisplays(bool forceVerify) noexcept
