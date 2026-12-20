@@ -10,6 +10,8 @@ add_library(ipotyva_core STATIC
     desktop/DesktopHost.h
     desktop/DesktopTopology.cpp
     desktop/DesktopTopology.h
+    diag/CrashHandler.cpp
+    diag/CrashHandler.h
     diag/Log.cpp
     diag/Log.h
     display/MonitorManager.cpp
@@ -56,7 +58,7 @@ ipotyva_apply_flags(ipotyva_core)
 # Note: mfplat.dll and mfreadwrite.dll are loaded dynamically at runtime so Windows N/KN editions
 # fail gracefully; uuid and mfuuid are static GUID libraries with zero runtime DLL dependency.
 target_link_libraries(ipotyva_core PUBLIC
-    kernel32 user32 gdi32 shell32 shcore wtsapi32 ole32 oleaut32
+    advapi32 kernel32 user32 gdi32 shell32 shcore wtsapi32 ole32 oleaut32
     d3d11 dxgi d2d1 dwrite dwmapi uuid mfuuid)
 
 configure_file(${PROJECT_SOURCE_DIR}/res/app.manifest.in ${PROJECT_BINARY_DIR}/generated/app.manifest @ONLY)

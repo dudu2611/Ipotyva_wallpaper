@@ -6,13 +6,16 @@
 // This program is free software: you can redistribute it and/or modify it under the terms of
 // the GNU General Public License as published by the Free Software Foundation, either version 3
 // of the License, or (at your option) any later version. See LICENSE.
+#include "config/Config.h"
 #include "core/App.h"
 #include "core/Identifiers.h"
 #include "core/SingleInstance.h"
 #include "desktop/DesktopTopology.h"
-#include "display/MonitorManager.h"
+#include "diag/CrashHandler.h"
 #include "diag/Log.h"
+#include "display/MonitorManager.h"
 #include "render/ScaleLayout.h"
+#include "sys/Autostart.h"
 #include "sys/Hardening.h"
 #include "util/Text.h"
 #include "util/UniqueHandle.h"
@@ -41,6 +44,7 @@ struct ParsedCli
     bool quit = false;
     bool probe = false;
     bool togglePause = false;
+    bool removeAutostart = false;
     ipotyva::core::AppOptions appOptions{};
 };
 
@@ -68,6 +72,10 @@ ParsedCli ParseCommandLine() noexcept
         else if (arg == L"--toggle-pause")
         {
             cli.togglePause = true;
+        }
+        else if (arg == L"--remove-autostart")
+        {
+            cli.removeAutostart = true;
         }
         else if (arg == L"--minimized")
         {
@@ -222,6 +230,10 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
     {
         return SignalTogglePauseExisting();
     }
+    if (cli.removeAutostart)
+    {
+        return ipotyva::sys::SetAutostartEnabled(false) ? 0 : 1;
+    }
     if (cli.probe)
     {
         return RunProbe();
@@ -242,12 +254,22 @@ int WINAPI wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE, _In_ PWSTR, _In
         return 1;
     }
 
+    // Initialize rotating file logging and SEH MiniDump handler in %LOCALAPPDATA%\Ipotyva.
+    const std::wstring appDataDir = ipotyva::config::GetAppDataDir();
+    if (!appDataDir.empty())
+    {
+        (void)ipotyva::diag::InitializeFileLogging(appDataDir + L"\\logs");
+        ipotyva::diag::InstallCrashHandler(appDataDir + L"\\crash");
+    }
+    ipotyva::diag::LogSystemBanner();
+
     int exitCode = 0;
     {
         ipotyva::core::App app;
         exitCode = app.Run(instance, cli.appOptions);
     }
 
+    ipotyva::diag::ShutdownFileLogging();
     ::CoUninitialize();
     return exitCode;
 }

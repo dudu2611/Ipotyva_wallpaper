@@ -47,7 +47,22 @@ jobs:
         if: matrix.run_tests
         run: ctest --preset x64-${{ matrix.config == 'Debug' && 'debug' || 'release' }}
 
-      - name: Upload binaries
+      - name: Build MSI installer
+        if: matrix.config == 'Release'
+        shell: pwsh
+        run: |
+          $cm = Get-Content -Path CMakeLists.txt -Raw
+          if ($cm -notmatch 'set\(IPOTYVA_VERSION\s+"(\d+\.\d+\.\d+)"') {
+            throw "Could not parse IPOTYVA_VERSION from CMakeLists.txt"
+          }
+          $ver = $Matches[1]
+          dotnet tool update --global wix --version 6.0.2
+          $wix = "$env:USERPROFILE\.dotnet\tools\wix.exe"
+          & $wix extension add --global WixToolset.UI.wixext/6.0.2
+          & $wix extension add --global WixToolset.Util.wixext/6.0.2
+          .\installer\build_msi.ps1 -Arch ${{ matrix.arch }} -Version $ver -WixExe $wix
+
+      - name: Upload binaries & MSI
         if: matrix.config == 'Release'
         uses: actions/upload-artifact@v4
         with:
@@ -55,6 +70,7 @@ jobs:
           path: |
             build/${{ matrix.arch }}/src/Release/Ipotyva.exe
             build/${{ matrix.arch }}/src/Release/Ipotyva.pdb
+            build/dist/Ipotyva-*-${{ matrix.arch }}.msi
           if-no-files-found: error
 
   analyze:
