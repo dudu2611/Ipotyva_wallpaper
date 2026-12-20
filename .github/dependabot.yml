@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # Ipotyva has zero third-party runtime/C++ dependencies; Dependabot tracks
+  # GitHub Actions workflows only.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "ci"

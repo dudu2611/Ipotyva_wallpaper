@@ -20,6 +20,7 @@ concurrency:
 jobs:
   deploy:
     name: Deploy static site
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

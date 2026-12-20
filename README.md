@@ -1,7 +1,14 @@
 # Ipotyva
 
+[![CI](https://github.com/dudu2611/Ipotyva_wallpaper/actions/workflows/ci.yml/badge.svg)](https://github.com/dudu2611/Ipotyva_wallpaper/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/dudu2611/Ipotyva_wallpaper/actions/workflows/codeql.yml/badge.svg)](https://github.com/dudu2611/Ipotyva_wallpaper/actions/workflows/codeql.yml)
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-2EA67D.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011%20(x64%20%26%20ARM64)-E86A33.svg)](#supported-windows-versions)
+
 > Lightweight, hardened video wallpaper for Windows 10 and 11.
 > *Ipotyva* means **"flower"** in Tupi.
+>
+> **Website & Quick-Start Guide (PT-BR / EN-US):** [dudu2611.github.io/Ipotyva_wallpaper](https://dudu2611.github.io/Ipotyva_wallpaper/)
 
 ## Highlights
 
@@ -26,7 +33,8 @@
 
 ## Installation
 
-- **MSI Installer (recommended):** Download `Ipotyva-x64.msi` (or `Ipotyva-arm64.msi` for ARM64 / Snapdragon; versioned `Ipotyva-<version>-<arch>.msi` files are also published) from GitHub Releases. Installs per-user into `%LOCALAPPDATA%\Programs\Ipotyva` with no UAC prompt (supports silent `/qn` enterprise/LTSC deployment).
+- **Download page (recommended for end users):** [dudu2611.github.io/Ipotyva_wallpaper](https://dudu2611.github.io/Ipotyva_wallpaper/)
+- **MSI Installer (recommended):** Download `Ipotyva-x64.msi` (or `Ipotyva-arm64.msi` for ARM64 / Snapdragon; versioned `Ipotyva-<version>-<arch>.msi` files and `SHA256SUMS.txt` are also published) from [GitHub Releases](https://github.com/dudu2611/Ipotyva_wallpaper/releases/latest). Installs per-user into `%LOCALAPPDATA%\Programs\Ipotyva` with no UAC prompt (supports silent `/qn` enterprise/LTSC deployment).
 - **Portable:** Download `Ipotyva-x64-portable.zip` (or `Ipotyva-arm64-portable.zip`) and run `Ipotyva.exe` directly.
 
 ## Command-Line Flags
@@ -61,14 +69,17 @@ For ARM64, use the **x64_arm64 Cross Tools Command Prompt** with `--preset arm64
 To build the MSI installer after building Release:
 
 ```powershell
-.\installer\build_msi.ps1 -Arch x64 -Version 0.1.0
+.\installer\build_msi.ps1 -Arch x64 -Version 1.0.0
 ```
 
-## Architecture, Design & Compatibility
+## Architecture, Design & Community
 
 - Architecture & roadmap: [docs/ARCHITECTURE.pt-BR.md](docs/ARCHITECTURE.pt-BR.md)
 - Visual & artistic direction: [docs/DESIGN.pt-BR.md](docs/DESIGN.pt-BR.md)
 - Compatibility matrix & known issues: [docs/COMPAT_MATRIX.md](docs/COMPAT_MATRIX.md)
+- Changelog: [CHANGELOG.md](CHANGELOG.md)
+- Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
 - Security policy: [SECURITY.md](SECURITY.md)
 
 ## License

@@ -5,22 +5,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-19
+
+First public stable release of **Ipotyva** — lightweight, hardened, pure-Windows-SDK video wallpaper for Windows 10 and Windows 11 (`x64` and `ARM64`).
+
 ### Added
-- M6 hardening, diagnostics, MSI installer & release automation (`diag/Log`, `diag/CrashHandler`, `sys/Hardening`, `installer/`, `.github/workflows/`):
-  - Thread-safe bounded rotating UTF-8 file logger (`%LOCALAPPDATA%\Ipotyva\logs\ipotyva.log`, max 3 × 256 KB) with true Windows build/UBR banner via `ntdll!RtlGetVersion`.
-  - SEH unhandled-exception MiniDump writer (`%LOCALAPPDATA%\Ipotyva\crash\Ipotyva-*.dmp`, zero C++ heap allocations inside our handler wrapper, dynamic `dbghelp.dll` from System32, non-blocking log flush, automatic retention pruning) and dirty-shutdown desktop recovery marker (covering both `Progman` and classic `WorkerW`).
-  - `MEMORY_PRIORITY_LOW` process memory priority and dynamic Windows EcoQoS (`PROCESS_POWER_THROTTLING_EXECUTION_SPEED`) engaged while idle/paused and lifted during active playback.
-  - Per-user WiX MSI installer (`installer/Ipotyva.wxs`) with branded *Flor do Amanhecer + Verde-Mata* banners, graceful `<util:CloseApplication CloseMessage="yes" />` (`WM_CLOSE`) pre-install/uninstall shutdown, Start Menu shortcut, transactional `--remove-autostart` uninstall cleanup, and `x64`/`ARM64` support.
-  - Automated `.github/workflows/release.yml` (tagged `v*` releases → `x64` & `ARM64` MSI installers, portable zips, and `SHA256SUMS.txt`) and `.github/workflows/codeql.yml` C++ static security scanning.
-  - Deterministic 512-iteration INI parser fuzzer, rotating logger tests, crash dump pruning tests, and dirty-shutdown marker tests (`47` unit tests total).
-  - Compatibility matrix & Known Issues documentation ([docs/COMPAT_MATRIX.md](docs/COMPAT_MATRIX.md)), including AMD Adrenalin `26.12.1` VCN concurrent decode driver regression details.
-- M5 UX & native Win32 interface (`i18n/Strings`, `config/Config`, `sys/Autostart`, `ui/Theme`, `ui/TrayIcon`, `ui/VideoThumbnail`, `ui/SettingsWindow`, `res/*.ico`):
-  - Multi-resolution *Flor do Amanhecer + Verde-Mata* app icon and 8 adaptive monochrome system tray icons (Light/Dark taskbar × Active/Paused/Idle/Error), recreated automatically after Explorer restarts.
-  - Native single-window Win32 + Direct2D/DirectWrite Settings UI with Windows 11 Mica backdrop (solid fallback on Win10), live Light/Dark/High Contrast & Windows Accent support, `PerMonitorV2` DPI scaling, static 16:9 video preview thumbnail with metadata, `IFileOpenDialog` picker, and full keyboard navigation.
-  - Complete bilingual localization (`pt-BR` and `en-US`) with automatic Windows UI language detection and instant live switching.
-  - Defensive atomic UTF-8 INI config in `%LOCALAPPDATA%\Ipotyva\config.ini`, per-user `HKCU\...\Run` autostart, maximized-window auto-pause (`pause_on_maximized=1`), offscreen D3D11 frame transfer + `IDXGIDevice3::Trim()`, `MF_MEDIA_ENGINE_FORCEMUTE | MF_MEDIA_ENGINE_DISABLE_LOCAL_PLUGINS`, `--minimized`/`--settings` CLI flags, and non-intrusive error tray notifications.
-- M4 playback policy (`policy/PolicyRules`, `policy/PlaybackPolicy`): zero-polling event-driven auto-pause for fullscreen/borderless apps (`SHQueryUserNotificationState` + `RegisterShellHookWindow` + out-of-context `WinEventHook` with desktop/taskbar/overlay/cloaked filters), battery & Energy Saver (`GUID_ACDC_POWER_SOURCE`, `GUID_POWER_SAVING_STATUS`), display off (`GUID_CONSOLE_DISPLAY_STATE`), system suspend/resume, session lock (`WTSRegisterSessionNotification`), and RDP (`SM_REMOTESESSION`), plus `--toggle-pause` CLI flag and policy unit tests.
-- M3 multi-monitor & DPI (`display/MonitorManager`, multi-surface `DesktopHost`, multi-swap-chain `VideoRenderer`): PerMonitorV2 physical monitor enumeration with per-monitor DPI, deterministic hotplug diffing, one `WallpaperSurface` + `IDXGISwapChain2` per monitor decoding the video once on the GPU, flicker-free incremental plug/unplug/resize reconciliation, non-blocking secondary-monitor refresh sync, chained Z-order behind `SHELLDLL_DefView`, `--probe` monitor diagnostics, and monitor unit tests.
-- M2 video engine (`media/MfRuntime`, `media/VideoSource`, `render/ScaleLayout`, `render/D3D11Context`, `render/VideoRenderer`): GPU-accelerated DXVA video decoding via Media Foundation (`IMFMediaEngineEx` frame-server) + Direct3D 11 / DXGI flip-model (`FLIP_DISCARD` + waitable frame latency) on a dedicated render thread, adaptive frame-interval pacing, 240 ms ease-out fade-in, `Fill`/`Fit`/`Stretch`/`Center` scaling, dynamic `mfplat.dll` loading (graceful detection on Windows N/KN), automatic `DXGI_ERROR_DEVICE_REMOVED`/`RESET` recovery, Explorer-restart surface swap, `--video`/`--scale` CLI flags, and scaling unit tests.
-- M1 desktop host (`desktop/DesktopTopology`, `desktop/DesktopHost`): runtime desktop topology detection supporting both classic `WorkerW` (Win10–Win11 23H2) and Raised Desktop (`Progman` + layered child behind `SHELLDLL_DefView` on Win11 24H2/LTSC 2024/25H2/26H1/26H2+), safe `HWND_BOTTOM` fallback, bounded backoff re-attach after Explorer restarts, non-destructive wallpaper restore on exit, `--probe`/`--quit` diagnostic flags, and topology unit tests.
-- M0 foundation: CMake build with hardening flags, application manifest (PerMonitorV2, UTF-8, segment heap), process mitigations, single-instance guard, hidden host window with `TaskbarCreated` handling, unit test harness, and GitHub Actions CI for x64/ARM64.
+- **Desktop host (`desktop/DesktopTopology`, `desktop/DesktopHost`):**
+  - Runtime desktop topology detection supporting both classic `WorkerW` (Windows 10 21H2/22H2/LTSC 2021 and Windows 11 23H2) and Raised Desktop (`Progman` + layered child behind `SHELLDLL_DefView` on Windows 11 24H2/LTSC 2024, 25H2, 26H1 ARM64, and 26H2+), plus safe `HWND_BOTTOM` fallback.
+  - Automatic recovery after `explorer.exe` restarts (`TaskbarCreated` + bounded backoff re-attach) and non-destructive restore of the original Windows wallpaper (preserving Windows Spotlight and Slideshow).
+- **GPU video engine (`media/MfRuntime`, `media/VideoSource`, `render/ScaleLayout`, `render/D3D11Context`, `render/VideoRenderer`):**
+  - Hardware DXVA decoding via Media Foundation (`IMFMediaEngineEx` frame-server, `MF_MEDIA_ENGINE_FORCEMUTE | MF_MEDIA_ENGINE_DISABLE_LOCAL_PLUGINS`) + Direct3D 11 / DXGI flip-model (`FLIP_DISCARD` + waitable latency) with offscreen D3D11 staging texture + `CopyResource` and `IDXGIDevice3::Trim()` on pause.
+  - Adaptive frame-interval pacing, 240 ms ease-out fade-in, `Fill` / `Fit` / `Stretch` / `Center` scaling, dynamic `mfplat.dll` loading (graceful Windows N/KN detection), and automatic `DXGI_ERROR_DEVICE_REMOVED`/`RESET` recovery.
+- **Multi-monitor & DPI (`display/MonitorManager`):**
+  - `PerMonitorV2` physical monitor enumeration, one `WallpaperSurface` + `IDXGISwapChain2` per monitor decoding the video once on the GPU, flicker-free incremental hot-plug/unplug/resize reconciliation, and chained Z-order behind `SHELLDLL_DefView`.
+- **Zero-polling playback policy (`policy/PolicyRules`, `policy/PlaybackPolicy`):**
+  - Event-driven auto-pause (`0.00%` CPU + EcoQoS when paused) for fullscreen/borderless apps, maximized windows (`pause_on_maximized=1` default), battery & Energy Saver, display off, system suspend/resume, session lock, and Remote Desktop (RDP).
+- **Native Win32 UX & localization (`ui/SettingsWindow`, `ui/TrayIcon`, `ui/Theme`, `ui/VideoThumbnail`, `i18n/Strings`, `config/Config`, `sys/Autostart`):**
+  - Single-window Win32 + Direct2D/DirectWrite Settings UI with Windows 11 Mica backdrop (solid fallback on Win10), live Light/Dark/High Contrast & Windows Accent themes, static 16:9 video preview thumbnail with metadata, `IFileOpenDialog` picker, and full keyboard navigation.
+  - Multi-resolution *Flor do Amanhecer + Verde-Mata* app icon and 8 adaptive monochrome system tray icons (Light/Dark taskbar × Active/Paused/Idle/Error).
+  - Bilingual localization (`pt-BR` and `en-US`) with automatic Windows language detection and live switching, atomic UTF-8 INI persistence in `%LOCALAPPDATA%\Ipotyva\config.ini`, per-user `HKCU\...\Run` autostart, and CLI flags (`--settings`, `--minimized`, `--video`, `--scale`, `--toggle-pause`, `--probe`, `--quit`).
+- **Hardening, diagnostics & distribution (`sys/Hardening`, `diag/Log`, `diag/CrashHandler`, `installer/`, `site/`, `.github/`):**
+  - Compiler/linker hardening (`/guard:cf`, `/CETCOMPAT`, `/HIGHENTROPYVA`, `/Qspectre`, `/sdl`, `/W4 /WX`, static `/MT`, `< 500 KB`), System32-only DLL loading, process mitigations, `MEMORY_PRIORITY_LOW`, and dynamic EcoQoS (`sys::SetIdleEcoQos`).
+  - Bounded rotating UTF-8 file logger (`%LOCALAPPDATA%\Ipotyva\logs\ipotyva.log`, max 3 × 256 KB) with `ntdll!RtlGetVersion` system banner, SEH MiniDump crash handler (`%LOCALAPPDATA%\Ipotyva\crash\`, non-blocking log flush, 5-dump retention), and dirty-shutdown desktop recovery (`Progman` + classic `WorkerW`).
+  - Per-user WiX MSI installer (`x64` & `ARM64`, silent `/qn` support, `<util:CloseApplication CloseMessage="yes" />`, transactional deferred `--remove-autostart` cleanup) and portable `.zip` archives with `SHA256SUMS.txt`.
+  - Automated CI (`x64`/`ARM64` Debug/Release + MSI + `/analyze`), CodeQL C++ security scanning, Dependabot for GitHub Actions, release workflow, and zero-JS bilingual GitHub Pages download site (`site/`).
+  - 47 automated unit tests (including a 512-iteration deterministic INI parser fuzzer, topology, scaling, policy, monitor, logging, crash pruning, and dirty-shutdown suites) and compatibility documentation ([docs/COMPAT_MATRIX.md](docs/COMPAT_MATRIX.md)).
+
+[Unreleased]: https://github.com/dudu2611/Ipotyva_wallpaper/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/dudu2611/Ipotyva_wallpaper/releases/tag/v1.0.0

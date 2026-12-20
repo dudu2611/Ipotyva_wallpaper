@@ -63,6 +63,10 @@ target_link_libraries(ipotyva_core PUBLIC
 
 configure_file(${PROJECT_SOURCE_DIR}/res/app.manifest.in ${PROJECT_BINARY_DIR}/generated/app.manifest @ONLY)
 
+# Ensure incremental Ninja/RC builds recompile VS_VERSION_INFO whenever Version.h changes.
+set_source_files_properties(${PROJECT_SOURCE_DIR}/res/app.rc
+    PROPERTIES OBJECT_DEPENDS "${PROJECT_BINARY_DIR}/generated/Version.h")
+
 add_executable(Ipotyva WIN32
     main.cpp
     ${PROJECT_SOURCE_DIR}/res/app.rc

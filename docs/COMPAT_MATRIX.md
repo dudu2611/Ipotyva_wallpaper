@@ -29,8 +29,8 @@ Before cutting a public release tag (`vX.Y.Z`), verify each item on target VMs/h
 - [x] **Binary size & zero dependencies** — `< 500 KB` standalone `/MT` executable on both `x64` and `ARM64`
 - [x] **PerMonitorV2 DPI & Settings UI** — crisp text, zero overlap, Light/Dark/High Contrast + Mica, bilingual `pt-BR` / `en-US`, clean dropdown toggle
 - [x] **Diagnostics & crash safety** — rotating logs in `%LOCALAPPDATA%\Ipotyva\logs\`, SEH MiniDump writer in `%LOCALAPPDATA%\Ipotyva\crash\`, dirty-shutdown desktop recovery
-- [ ] **Win10 LTSC 2021 & Win11 24H2 LTSC VM pass** — manual test on classic `WorkerW` and LTSC 2024 prior to `v1.0.0`
-- [ ] **ARM64 device / VM pass** — manual test on Snapdragon / ARM64 Windows 11 prior to `v1.0.0`
+- [ ] **Win10 LTSC 2021 & Win11 24H2 LTSC VM pass** — pending physical/VM hardware verification (classic `WorkerW` topology unit-tested & CI-built cleanly)
+- [ ] **ARM64 device / VM pass** — pending Snapdragon / ARM64 hardware verification (native ARM64 binary & MSI built cleanly in CI)
 
 ## Known Issues
 

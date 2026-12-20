@@ -1,6 +1,6 @@
 # Contributing to Ipotyva
 
-Thanks for your interest! The project is still in its foundation phase, so please open an issue before you start a large change.
+Thanks for your interest in contributing to Ipotyva! Please open an issue before starting a large change so we can align on design and scope, and review our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Ground rules
 
@@ -13,7 +13,7 @@ Thanks for your interest! The project is still in its foundation phase, so pleas
 
 ## Workflow
 
-- Use trunk-based development. Branch from `main` as `feat/…`, `fix/…`, `docs/…`, `perf/…`, or `ci/…`.
+- Use trunk-based development. Branch from `main` as `feat/…`, `fix/…`, `docs/…`, `perf/…`, `ci/…`, or `chore/…`.
 - Write commit messages with [Conventional Commits](https://www.conventionalcommits.org/), for example `feat(desktop): reattach after explorer restart`.
 - A PR needs green CI before merge. Prefer squash merges.
 - Versions follow [SemVer](https://semver.org/). Releases are tagged `vX.Y.Z`.
