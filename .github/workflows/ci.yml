@@ -30,7 +30,7 @@ jobs:
             devcmd: amd64_arm64
             run_tests: false   # cross-compiled; cannot run on the x64 runner
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up MSVC developer environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -77,7 +77,7 @@ jobs:
     name: MSVC code analysis
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64

@@ -29,7 +29,7 @@ jobs:
             devcmd: amd64_arm64
             run_tests: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Resolve release version
         id: ver
