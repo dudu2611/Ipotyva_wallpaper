@@ -19,7 +19,7 @@ jobs:
     name: CodeQL (C++)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check repository visibility
         id: repo
@@ -39,7 +39,7 @@ jobs:
           arch: amd64
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: cpp
           queries: security-extended
@@ -50,7 +50,7 @@ jobs:
           cmake --build --preset x64-debug
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
         with:
           category: "/language:cpp"
           output: sarif-results
