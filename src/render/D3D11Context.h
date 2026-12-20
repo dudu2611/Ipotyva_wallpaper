@@ -35,6 +35,16 @@ public:
 
     [[nodiscard]] HRESULT ResizeSwapChain(IDXGISwapChain2* swapChain, UINT width, UINT height) const noexcept;
 
+    // Creates an offscreen BGRA8 render-target texture used as the stable TransferVideoFrame
+    // target, decoupled from DXGI FLIP_DISCARD back-buffer rotation.
+    [[nodiscard]] HRESULT CreateRenderTexture(UINT width, UINT height,
+                                              Microsoft::WRL::ComPtr<ID3D11Texture2D>& outTexture) const noexcept;
+
+    void CopyTexture(ID3D11Texture2D* dst, ID3D11Texture2D* src) const noexcept;
+
+    // Hints DXGI / GPU driver (IDXGIDevice3::Trim) to release transient scratch buffers while paused.
+    void Trim() const noexcept;
+
     [[nodiscard]] ID3D11Device* Device() const noexcept { return device_.Get(); }
     [[nodiscard]] IMFDXGIDeviceManager* DxgiManager() const noexcept { return dxgiManager_.Get(); }
     [[nodiscard]] HRESULT DeviceRemovedReason() const noexcept;

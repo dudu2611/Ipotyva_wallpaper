@@ -20,7 +20,7 @@ namespace
 
 constexpr wchar_t kSettingsWindowClass[] = L"Ipotyva.SettingsWindow.{7C3B2E4A-9F1D-4E6B-A8C5-2D0F7B91E364}";
 constexpr float kClientWidthDip = 520.0f;
-constexpr float kClientHeightDip = 672.0f;
+constexpr float kClientHeightDip = 702.0f;
 constexpr float kMargin = 20.0f;
 constexpr float kCardRadius = 8.0f;
 constexpr float kControlRadius = 4.0f;
@@ -31,10 +31,10 @@ constexpr float kCard1Bottom = 258.0f;
 constexpr float kCard2Top = 286.0f;
 constexpr float kCard2Bottom = 370.0f;
 constexpr float kCard3Top = 398.0f;
-constexpr float kCard3Bottom = 526.0f;
-constexpr float kCard4Top = 554.0f;
-constexpr float kCard4Bottom = 634.0f;
-constexpr float kFooterTop = 642.0f;
+constexpr float kCard3Bottom = 556.0f;
+constexpr float kCard4Top = 584.0f;
+constexpr float kCard4Bottom = 664.0f;
+constexpr float kFooterTop = 672.0f;
 
 // Crisp 16:9 thumbnail (192x108 DIP) vertically centered inside Card 1.
 constexpr D2D1_RECT_F kThumbRect = {kMargin + 14.0f, kCard1Top + 28.0f, kMargin + 14.0f + 192.0f,
@@ -320,7 +320,7 @@ bool SettingsWindow::EnsureCreated(HINSTANCE instance) noexcept
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     const HWND created = ::CreateWindowExW(0, kSettingsWindowClass,
                                            i18n::Tr(state_.config.language, i18n::StringId::AppTitle), style,
-                                           CW_USEDEFAULT, CW_USEDEFAULT, 540, 710, nullptr, nullptr,
+                                           CW_USEDEFAULT, CW_USEDEFAULT, 540, 740, nullptr, nullptr,
                                            instance_, this);
     if (!created)
     {
@@ -527,10 +527,12 @@ void SettingsWindow::LayoutControls() noexcept
     // Card 3: Power & auto-pause checkboxes
     controlRects_[static_cast<std::size_t>(ControlId::CheckFullscreen)] = {cardLeft + 14.0f, kCard3Top + 12.0f,
                                                                            cardRight - 14.0f, kCard3Top + 40.0f};
-    controlRects_[static_cast<std::size_t>(ControlId::CheckBattery)] = {cardLeft + 14.0f, kCard3Top + 42.0f,
-                                                                        cardRight - 14.0f, kCard3Top + 70.0f};
-    controlRects_[static_cast<std::size_t>(ControlId::CheckRdp)] = {cardLeft + 14.0f, kCard3Top + 72.0f,
-                                                                    cardRight - 14.0f, kCard3Top + 100.0f};
+    controlRects_[static_cast<std::size_t>(ControlId::CheckMaximized)] = {cardLeft + 14.0f, kCard3Top + 42.0f,
+                                                                          cardRight - 14.0f, kCard3Top + 70.0f};
+    controlRects_[static_cast<std::size_t>(ControlId::CheckBattery)] = {cardLeft + 14.0f, kCard3Top + 72.0f,
+                                                                        cardRight - 14.0f, kCard3Top + 100.0f};
+    controlRects_[static_cast<std::size_t>(ControlId::CheckRdp)] = {cardLeft + 14.0f, kCard3Top + 102.0f,
+                                                                    cardRight - 14.0f, kCard3Top + 130.0f};
 
     // Card 4: System autostart & language dropdown
     controlRects_[static_cast<std::size_t>(ControlId::CheckAutostart)] = {cardLeft + 14.0f, kCard4Top + 10.0f,
@@ -912,9 +914,9 @@ void SettingsWindow::Paint() noexcept
     }
 
     DrawButton(ControlId::ChooseVideo, i18n::Tr(lang, StringId::BtnChooseVideo), /*primary=*/true, true);
-    const bool isPaused = (state_.playbackState == TrayState::Paused);
+    const bool isUserPaused = (state_.pauseReason == policy::PauseReason::Manual);
     DrawButton(ControlId::PauseResume,
-               i18n::Tr(lang, isPaused ? StringId::BtnResume : StringId::BtnPause), false, hasVideo);
+               i18n::Tr(lang, isUserPaused ? StringId::BtnResume : StringId::BtnPause), false, hasVideo);
     DrawButton(ControlId::RemoveVideo, i18n::Tr(lang, StringId::BtnRemove), false, hasVideo);
 
     // 3) Card 2 — DISPLAY
@@ -981,6 +983,8 @@ void SettingsWindow::Paint() noexcept
     DrawCard({kMargin, kCard3Top, kClientWidthDip - kMargin, kCard3Bottom});
     DrawCheckbox(ControlId::CheckFullscreen, i18n::Tr(lang, StringId::CheckPauseFullscreen),
                  state_.config.policy.pauseOnFullscreen);
+    DrawCheckbox(ControlId::CheckMaximized, i18n::Tr(lang, StringId::CheckPauseMaximized),
+                 state_.config.policy.pauseOnMaximized);
     DrawCheckbox(ControlId::CheckBattery, i18n::Tr(lang, StringId::CheckPauseBattery),
                  state_.config.policy.pauseOnBattery);
     DrawCheckbox(ControlId::CheckRdp, i18n::Tr(lang, StringId::CheckPauseRdp),
@@ -991,7 +995,7 @@ void SettingsWindow::Paint() noexcept
     {
         const wchar_t* note = i18n::Tr(lang, StringId::NoteAlwaysPause);
         rt_->DrawTextW(note, static_cast<UINT32>(std::wcslen(note)), fmtSmall_.Get(),
-                       D2D1::RectF(kMargin + 14.0f, kCard3Top + 102.0f, kClientWidthDip - kMargin - 14.0f,
+                       D2D1::RectF(kMargin + 14.0f, kCard3Top + 132.0f, kClientWidthDip - kMargin - 14.0f,
                                    kCard3Bottom - 6.0f),
                        brush_.Get());
     }
@@ -1098,6 +1102,14 @@ void SettingsWindow::ActivateControl(ControlId id) noexcept
         {
             policy::PolicyConfig next = state_.config.policy;
             next.pauseOnFullscreen = !next.pauseOnFullscreen;
+            callbacks_.onPolicyChanged(callbacks_.context, next);
+        }
+        break;
+    case ControlId::CheckMaximized:
+        if (callbacks_.onPolicyChanged)
+        {
+            policy::PolicyConfig next = state_.config.policy;
+            next.pauseOnMaximized = !next.pauseOnMaximized;
             callbacks_.onPolicyChanged(callbacks_.context, next);
         }
         break;

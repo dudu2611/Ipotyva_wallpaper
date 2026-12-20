@@ -48,6 +48,7 @@ enum class StringId
 
     SectionPower,
     CheckPauseFullscreen,
+    CheckPauseMaximized,
     CheckPauseBattery,
     CheckPauseRdp,
     NoteAlwaysPause,
@@ -75,6 +76,7 @@ enum class StringId
 
     ReasonManual,
     ReasonFullscreen,
+    ReasonMaximized,
     ReasonBattery,
     ReasonRdp,
     ReasonLocked,

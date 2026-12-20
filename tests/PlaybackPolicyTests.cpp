@@ -14,6 +14,7 @@ WindowProbe MakeNormalFullscreenGame() noexcept
     WindowProbe p{};
     p.windowRect = {0, 0, 1920, 1080};
     p.monitorRect = {0, 0, 1920, 1080};
+    p.workArea = {0, 0, 1920, 1032};
     p.style = WS_POPUP | WS_VISIBLE;
     p.exStyle = WS_EX_APPWINDOW;
     p.visible = true;
@@ -34,6 +35,9 @@ IPO_TEST(PolicyRules_PriorityOrder)
 {
     const PolicyConfig cfg{};
     SystemSignals sig{};
+    sig.maximizedApp = true;
+    IPO_CHECK(EvaluatePlaybackPolicy(cfg, sig) == PauseReason::MaximizedApp);
+
     sig.fullscreenApp = true;
     IPO_CHECK(EvaluatePlaybackPolicy(cfg, sig) == PauseReason::FullscreenApp);
 
@@ -60,11 +64,13 @@ IPO_TEST(PolicyRules_ConfigurableFlagsRespected)
 {
     PolicyConfig cfg{};
     cfg.pauseOnFullscreen = false;
+    cfg.pauseOnMaximized = false;
     cfg.pauseOnBattery = false;
     cfg.pauseOnRemoteSession = false;
 
     SystemSignals sig{};
     sig.fullscreenApp = true;
+    sig.maximizedApp = true;
     sig.onBattery = true;
     sig.batterySaver = true;
     sig.remoteSession = true;
@@ -134,4 +140,47 @@ IPO_TEST(FullscreenClassifier_IgnoresOverlaysCloakedMinimizedAndOwnProcess)
     WindowProbe own = MakeNormalFullscreenGame();
     own.isOwnProcess = true;
     IPO_CHECK(!IsFullscreenWindow(own));
+}
+
+IPO_TEST(MaximizedClassifier_DetectsMaximizedAndFiltersNonOccludingWindows)
+{
+    WindowProbe chrome{};
+    chrome.monitorRect = {0, 0, 1920, 1080};
+    chrome.workArea = {0, 0, 1920, 1032};
+    chrome.windowRect = {0, 0, 1920, 1032};
+    chrome.style = WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_MAXIMIZE;
+    chrome.exStyle = WS_EX_APPWINDOW;
+    chrome.visible = true;
+    chrome.zoomed = true;
+    chrome.className = L"Chrome_WidgetWin_1";
+    IPO_CHECK(IsMaximizedWindow(chrome));
+    IPO_CHECK(!IsFullscreenWindow(chrome));
+
+    // Borderless app filling work area even without WS_MAXIMIZE flag.
+    WindowProbe borderlessMax = chrome;
+    borderlessMax.zoomed = false;
+    IPO_CHECK(IsMaximizedWindow(borderlessMax));
+
+    // Half-screen snapped window does not occlude the desktop.
+    WindowProbe halfScreen = borderlessMax;
+    halfScreen.windowRect = {0, 0, 960, 1032};
+    IPO_CHECK(!IsMaximizedWindow(halfScreen));
+
+    // Translucent terminal should not count as opaque occlusion.
+    WindowProbe translucent = chrome;
+    translucent.translucent = true;
+    IPO_CHECK(!IsMaximizedWindow(translucent));
+
+    // Shell desktop/taskbar, minimized, cloaked, overlays, and own process are excluded.
+    WindowProbe shell = chrome;
+    shell.className = L"Progman";
+    IPO_CHECK(!IsMaximizedWindow(shell));
+
+    WindowProbe minWin = chrome;
+    minWin.minimized = true;
+    IPO_CHECK(!IsMaximizedWindow(minWin));
+
+    WindowProbe ownWin = chrome;
+    ownWin.isOwnProcess = true;
+    IPO_CHECK(!IsMaximizedWindow(ownWin));
 }

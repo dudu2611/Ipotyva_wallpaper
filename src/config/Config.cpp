@@ -153,6 +153,10 @@ AppConfig ParseConfigIni(std::string_view utf8)
             {
                 cfg.policy.pauseOnFullscreen = ParseBool(value, cfg.policy.pauseOnFullscreen);
             }
+            else if (key == "pause_on_maximized")
+            {
+                cfg.policy.pauseOnMaximized = ParseBool(value, cfg.policy.pauseOnMaximized);
+            }
             else if (key == "pause_on_battery")
             {
                 cfg.policy.pauseOnBattery = ParseBool(value, cfg.policy.pauseOnBattery);
@@ -199,6 +203,7 @@ std::string SerializeConfigIni(const AppConfig& cfg)
     }
     out += "\n\n[policy]\n";
     out += cfg.policy.pauseOnFullscreen ? "pause_on_fullscreen=1\n" : "pause_on_fullscreen=0\n";
+    out += cfg.policy.pauseOnMaximized ? "pause_on_maximized=1\n" : "pause_on_maximized=0\n";
     out += cfg.policy.pauseOnBattery ? "pause_on_battery=1\n" : "pause_on_battery=0\n";
     out += cfg.policy.pauseOnRemoteSession ? "pause_on_rdp=1\n" : "pause_on_rdp=0\n";
 

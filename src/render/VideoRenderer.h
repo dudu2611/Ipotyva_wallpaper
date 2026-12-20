@@ -67,6 +67,7 @@ private:
         bool isLayered = false;
         bool isPrimary = false;
         Microsoft::WRL::ComPtr<IDXGISwapChain2> swapChain;
+        Microsoft::WRL::ComPtr<ID3D11Texture2D> frameTexture;
         util::UniqueHandle latencyWaitable;
         bool hasFirstFrame = false;
         bool fadeActive = false;

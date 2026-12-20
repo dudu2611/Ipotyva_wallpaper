@@ -84,6 +84,7 @@ private:
         RemoveVideo,
         ScaleDropdown,
         CheckFullscreen,
+        CheckMaximized,
         CheckBattery,
         CheckRdp,
         CheckAutostart,

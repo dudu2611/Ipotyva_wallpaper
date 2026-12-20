@@ -42,6 +42,7 @@ constexpr std::array<const wchar_t*, kStringCount> kPtBr = {
 
     L"ECONOMIA E PAUSAS AUTOMÁTICAS",
     L"Pausar com aplicativo em tela cheia",
+    L"Pausar com aplicativo maximizado",
     L"Pausar na bateria ou economia de energia",
     L"Pausar em Área de Trabalho Remota (RDP)",
     L"Tela bloqueada e monitor desligado pausam sempre.",
@@ -69,6 +70,7 @@ constexpr std::array<const wchar_t*, kStringCount> kPtBr = {
 
     L"manual",
     L"tela cheia",
+    L"maximizado",
     L"bateria",
     L"RDP",
     L"tela bloqueada",
@@ -118,6 +120,7 @@ constexpr std::array<const wchar_t*, kStringCount> kEnUs = {
 
     L"POWER & AUTO-PAUSE",
     L"Pause when an app is fullscreen",
+    L"Pause when an app is maximized",
     L"Pause on battery or Energy Saver",
     L"Pause in Remote Desktop (RDP)",
     L"Lock screen and display off always pause.",
@@ -145,6 +148,7 @@ constexpr std::array<const wchar_t*, kStringCount> kEnUs = {
 
     L"manual",
     L"fullscreen",
+    L"maximized",
     L"battery",
     L"RDP",
     L"locked",
@@ -247,6 +251,8 @@ const wchar_t* PauseReasonLabel(Language language, policy::PauseReason reason) n
         return Tr(language, StringId::ReasonManual);
     case policy::PauseReason::FullscreenApp:
         return Tr(language, StringId::ReasonFullscreen);
+    case policy::PauseReason::MaximizedApp:
+        return Tr(language, StringId::ReasonMaximized);
     case policy::PauseReason::BatteryOrPowerSaver:
         return Tr(language, StringId::ReasonBattery);
     case policy::PauseReason::RemoteSession:

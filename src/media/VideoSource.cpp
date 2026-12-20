@@ -145,8 +145,11 @@ HRESULT VideoSource::Initialize(const MfRuntime& mf, IMFDXGIDeviceManager* dxgiM
     }
 
     // Omitting MF_MEDIA_ENGINE_PLAYBACK_HWND puts the engine in Frame-Server Mode.
+    // FORCEMUTE skips WASAPI audio endpoint creation even if the MP4 has an audio track;
+    // DISABLE_LOCAL_PLUGINS blocks third-party local Media Foundation plugins.
+    constexpr DWORD kCreateFlags = MF_MEDIA_ENGINE_FORCEMUTE | MF_MEDIA_ENGINE_DISABLE_LOCAL_PLUGINS;
     Microsoft::WRL::ComPtr<IMFMediaEngine> baseEngine;
-    hr = factory->CreateInstance(0, attrs.Get(), &baseEngine);
+    hr = factory->CreateInstance(kCreateFlags, attrs.Get(), &baseEngine);
     if (FAILED(hr))
     {
         IPO_LOG_ERROR(L"IMFMediaEngineClassFactory::CreateInstance failed (0x%08lX)",

@@ -258,24 +258,10 @@ TrayCommand TrayIcon::ShowContextMenu() noexcept
     (void)::AppendMenuW(menu.Get(), MF_SEPARATOR, 0, nullptr);
 
     const bool hasVideo = (state_ == TrayState::Active || state_ == TrayState::Paused);
+    const bool isUserPaused = (state_ == TrayState::Paused && pauseReason_ == policy::PauseReason::Manual);
     wchar_t pauseItem[128]{};
-    if (state_ == TrayState::Paused)
-    {
-        if (pauseReason_ != policy::PauseReason::None && pauseReason_ != policy::PauseReason::Manual)
-        {
-            (void)::StringCchPrintfW(pauseItem, ARRAYSIZE(pauseItem), L"%s (%s)",
-                                     i18n::Tr(language_, StringId::TrayResume),
-                                     i18n::PauseReasonLabel(language_, pauseReason_));
-        }
-        else
-        {
-            (void)::StringCchCopyW(pauseItem, ARRAYSIZE(pauseItem), i18n::Tr(language_, StringId::TrayResume));
-        }
-    }
-    else
-    {
-        (void)::StringCchCopyW(pauseItem, ARRAYSIZE(pauseItem), i18n::Tr(language_, StringId::TrayPause));
-    }
+    (void)::StringCchCopyW(pauseItem, ARRAYSIZE(pauseItem),
+                           i18n::Tr(language_, isUserPaused ? StringId::TrayResume : StringId::TrayPause));
 
     const UINT pauseFlags = MF_STRING | (hasVideo ? 0u : MF_GRAYED);
     (void)::AppendMenuW(menu.Get(), pauseFlags, kCmdTogglePause, pauseItem);

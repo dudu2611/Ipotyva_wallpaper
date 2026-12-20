@@ -217,6 +217,62 @@ HRESULT D3D11Context::ResizeSwapChain(IDXGISwapChain2* swapChain, UINT width, UI
     return hr;
 }
 
+HRESULT D3D11Context::CreateRenderTexture(UINT width, UINT height,
+                                          Microsoft::WRL::ComPtr<ID3D11Texture2D>& outTexture) const noexcept
+{
+    outTexture.Reset();
+    if (!device_ || width == 0 || height == 0)
+    {
+        return E_INVALIDARG;
+    }
+
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.SampleDesc.Quality = 0;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    desc.CPUAccessFlags = 0;
+    desc.MiscFlags = 0;
+
+    const HRESULT hr = device_->CreateTexture2D(&desc, nullptr, &outTexture);
+    if (FAILED(hr))
+    {
+        IPO_LOG_ERROR(L"CreateTexture2D(%ux%u) staging frame texture failed (0x%08lX)", width, height,
+                      static_cast<unsigned long>(hr));
+    }
+    return hr;
+}
+
+void D3D11Context::CopyTexture(ID3D11Texture2D* dst, ID3D11Texture2D* src) const noexcept
+{
+    if (context_ && dst && src)
+    {
+        context_->CopyResource(dst, src);
+    }
+}
+
+void D3D11Context::Trim() const noexcept
+{
+    if (!device_)
+    {
+        return;
+    }
+    if (context_)
+    {
+        context_->Flush();
+    }
+    Microsoft::WRL::ComPtr<IDXGIDevice3> dxgiDevice3;
+    if (SUCCEEDED(device_.As(&dxgiDevice3)))
+    {
+        dxgiDevice3->Trim();
+    }
+}
+
 HRESULT D3D11Context::DeviceRemovedReason() const noexcept
 {
     return device_ ? device_->GetDeviceRemovedReason() : S_OK;

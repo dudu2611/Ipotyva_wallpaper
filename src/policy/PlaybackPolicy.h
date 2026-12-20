@@ -68,8 +68,9 @@ public:
 
 private:
     void RefreshPowerAndRemoteState() noexcept;
-    void RefreshFullscreenState() noexcept;
+    void RefreshWindowOcclusionState() noexcept;
     void ScheduleFullscreenRecheck() noexcept;
+    void ScheduleOcclusionDebounce() noexcept;
     void ReevaluateAndNotify() noexcept;
 
     static void CALLBACK WinEventProc(HWINEVENTHOOK hook, DWORD event, HWND hwnd, LONG idObject, LONG idChild,
@@ -91,6 +92,7 @@ private:
     UniqueWinEventHook hookForeground_;
     UniqueWinEventHook hookMinimize_;
     UniqueWinEventHook hookMoveSizeEnd_;
+    UniqueWinEventHook hookLocationChange_;
 };
 
 } // namespace ipotyva::policy

@@ -14,6 +14,7 @@ IPO_TEST(Config_RoundTripFullUnicode)
     in.videoPath = L"C:\\Users\\Eduardo\\Vídeos\\aurora #1 (100%).mp4";
     in.scaleMode = ipotyva::render::ScaleMode::Fit;
     in.policy.pauseOnFullscreen = true;
+    in.policy.pauseOnMaximized = false;
     in.policy.pauseOnBattery = false;
     in.policy.pauseOnRemoteSession = true;
     in.language = ipotyva::i18n::Language::PtBr;
@@ -24,6 +25,7 @@ IPO_TEST(Config_RoundTripFullUnicode)
     IPO_CHECK(out.videoPath == in.videoPath);
     IPO_CHECK(out.scaleMode == in.scaleMode);
     IPO_CHECK(out.policy.pauseOnFullscreen == in.policy.pauseOnFullscreen);
+    IPO_CHECK(out.policy.pauseOnMaximized == in.policy.pauseOnMaximized);
     IPO_CHECK(out.policy.pauseOnBattery == in.policy.pauseOnBattery);
     IPO_CHECK(out.policy.pauseOnRemoteSession == in.policy.pauseOnRemoteSession);
     IPO_CHECK(out.language == in.language);
@@ -40,6 +42,7 @@ IPO_TEST(Config_HandlesBomCommentsAndWhitespace)
         "  scale = STRETCH \r\n"
         "[policy]\n"
         "pause_on_fullscreen = false\n"
+        "pause_on_maximized = off\n"
         "pause_on_battery = 0\n"
         "pause_on_rdp = no\n"
         "[ui]\n"
@@ -49,6 +52,7 @@ IPO_TEST(Config_HandlesBomCommentsAndWhitespace)
     IPO_CHECK(cfg.videoPath == L"C:\\test\\clip.mp4");
     IPO_CHECK(cfg.scaleMode == ipotyva::render::ScaleMode::Stretch);
     IPO_CHECK(!cfg.policy.pauseOnFullscreen);
+    IPO_CHECK(!cfg.policy.pauseOnMaximized);
     IPO_CHECK(!cfg.policy.pauseOnBattery);
     IPO_CHECK(!cfg.policy.pauseOnRemoteSession);
     IPO_CHECK(cfg.language == ipotyva::i18n::Language::EnUs);

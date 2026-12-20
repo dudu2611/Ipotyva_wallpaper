@@ -283,13 +283,27 @@ bool VideoRenderer::ReconcileTargets(const std::vector<desktop::SurfaceInfo>& de
             MonitorTarget reused = std::move(*existing);
             reused.isLayered = info.isLayered;
             reused.isPrimary = info.isPrimary;
-            if (reused.width != info.width || reused.height != info.height)
+            if (reused.width != info.width || reused.height != info.height || !reused.frameTexture)
             {
                 const HRESULT hr = d3d_.ResizeSwapChain(reused.swapChain.Get(), info.width, info.height);
                 if (SUCCEEDED(hr))
                 {
-                    reused.width = info.width;
-                    reused.height = info.height;
+                    const HRESULT texHr =
+                        d3d_.CreateRenderTexture(info.width, info.height, reused.frameTexture);
+                    if (SUCCEEDED(texHr))
+                    {
+                        reused.width = info.width;
+                        reused.height = info.height;
+                    }
+                    else
+                    {
+                        if (D3D11Context::IsDeviceLostError(texHr))
+                        {
+                            deviceLost = true;
+                            return false;
+                        }
+                        allOk = false;
+                    }
                 }
                 else
                 {
@@ -320,8 +334,12 @@ bool VideoRenderer::ReconcileTargets(const std::vector<desktop::SurfaceInfo>& de
             created.isLayered = info.isLayered;
             created.isPrimary = info.isPrimary;
 
-            const HRESULT hr = d3d_.CreateSwapChain(info.hwnd, info.width, info.height, created.swapChain,
-                                                    created.latencyWaitable);
+            HRESULT hr = d3d_.CreateSwapChain(info.hwnd, info.width, info.height, created.swapChain,
+                                              created.latencyWaitable);
+            if (SUCCEEDED(hr))
+            {
+                hr = d3d_.CreateRenderTexture(info.width, info.height, created.frameTexture);
+            }
             if (SUCCEEDED(hr))
             {
                 try
@@ -451,8 +469,29 @@ bool VideoRenderer::PresentTarget(MonitorTarget& target, std::uint32_t videoW, s
                                   bool blockingLatencyWait, bool& deviceLost) noexcept
 {
     deviceLost = false;
-    if (!target.swapChain || !target.hwnd || !::IsWindow(target.hwnd))
+    if (!target.swapChain || !target.frameTexture || !target.hwnd || !::IsWindow(target.hwnd))
     {
+        return false;
+    }
+
+    const std::uint32_t srcW = (videoW > 0) ? videoW : target.width;
+    const std::uint32_t srcH = (videoH > 0) ? videoH : target.height;
+    const VideoRects rects = ComputeVideoRects(srcW, srcH, target.width, target.height, scaleMode_);
+
+    // Render into our stable offscreen texture FIRST (decoupled from rotating FLIP_DISCARD back
+    // buffers and before consuming latencyWaitable, preserving the 1-to-1 wait/Present invariant).
+    HRESULT hr = video_.TransferFrame(target.frameTexture.Get(), rects, kLetterboxColor);
+    if (hr != S_OK)
+    {
+        if (D3D11Context::IsDeviceLostError(hr))
+        {
+            deviceLost = true;
+        }
+        else if (FAILED(hr))
+        {
+            IPO_LOG_WARN(L"TransferVideoFrame(%s) failed (0x%08lX)", target.deviceName.c_str(),
+                         static_cast<unsigned long>(hr));
+        }
         return false;
     }
 
@@ -470,33 +509,16 @@ bool VideoRenderer::PresentTarget(MonitorTarget& target, std::uint32_t videoW, s
         }
     }
 
-    const std::uint32_t srcW = (videoW > 0) ? videoW : target.width;
-    const std::uint32_t srcH = (videoH > 0) ? videoH : target.height;
-    const VideoRects rects = ComputeVideoRects(srcW, srcH, target.width, target.height, scaleMode_);
-
     Microsoft::WRL::ComPtr<ID3D11Texture2D> backBuffer;
-    HRESULT hr = target.swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
+    hr = target.swapChain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
     if (FAILED(hr))
     {
         deviceLost = D3D11Context::IsDeviceLostError(hr);
         return false;
     }
 
-    hr = video_.TransferFrame(backBuffer.Get(), rects, kLetterboxColor);
+    d3d_.CopyTexture(backBuffer.Get(), target.frameTexture.Get());
     backBuffer.Reset();
-    if (FAILED(hr))
-    {
-        if (D3D11Context::IsDeviceLostError(hr))
-        {
-            deviceLost = true;
-        }
-        else
-        {
-            IPO_LOG_WARN(L"TransferVideoFrame(%s) failed (0x%08lX)", target.deviceName.c_str(),
-                         static_cast<unsigned long>(hr));
-        }
-        return false;
-    }
 
     hr = target.swapChain->Present(1, 0);
     if (FAILED(hr))
@@ -702,8 +724,10 @@ void VideoRenderer::ThreadMain() noexcept
 
             if (currentVideoPath_.empty())
             {
-                playing_ = false;
-                video_.Close();
+                // Fully tear down D3D11 + DXVA + Media Engine when the video is removed so VRAM
+                // and hardware video decoder sessions are released cleanly to the OS.
+                ShutdownPipeline();
+                pipelineReady = false;
                 NotifyMediaState(media::VideoState::Empty, mfStatus_.load(std::memory_order_acquire));
             }
             else
@@ -768,6 +792,7 @@ void VideoRenderer::ThreadMain() noexcept
         {
             video_.Pause();
             playing_ = false;
+            d3d_.Trim();
         }
 
         // 7) Idle / Paused / Loading / Zero monitors: block in kernel => 0.00% CPU.
