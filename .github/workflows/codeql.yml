@@ -41,3 +41,31 @@ jobs:
         uses: github/codeql-action/analyze@v3
         with:
           category: "/language:cpp"
+          output: sarif-results
+          # GitHub Free only allows SARIF upload to Code Scanning on public repositories.
+          # Once the repository is made public, SARIF upload activates automatically.
+          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+
+      - name: Verify Zero CodeQL Security Findings
+        shell: pwsh
+        run: |
+          $sarifFiles = Get-ChildItem -Path sarif-results -Filter '*.sarif' -ErrorAction Stop
+          $totalFindings = 0
+          foreach ($f in $sarifFiles) {
+            $json = Get-Content -Path $f.FullName -Raw | ConvertFrom-Json
+            foreach ($run in $json.runs) {
+              $count = if ($run.results) { $run.results.Count } else { 0 }
+              Write-Host "CodeQL SARIF ($($f.Name)): $count finding(s)"
+              if ($count -gt 0) {
+                foreach ($res in $run.results) {
+                  $loc = $res.locations[0].physicalLocation.artifactLocation.uri
+                  $line = $res.locations[0].physicalLocation.region.startLine
+                  Write-Warning "[$($res.ruleId)] ${loc}:${line} - $($res.message.text)"
+                }
+                $totalFindings += $count
+              }
+            }
+          }
+          if ($totalFindings -gt 0) {
+            throw "CodeQL reported $totalFindings security finding(s)."
+          }
