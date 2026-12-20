@@ -137,6 +137,7 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         shell: pwsh
         run: |
@@ -145,6 +146,8 @@ jobs:
             throw "No release assets found in dist."
           }
           gh release create $env:RELEASE_TAG @assets `
+            --repo $env:GH_REPO `
+            --verify-tag `
             --title "Ipotyva $env:RELEASE_TAG" `
             --generate-notes `
             --draft
