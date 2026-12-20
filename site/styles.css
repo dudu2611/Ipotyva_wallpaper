@@ -22,6 +22,8 @@
   --jade-soft: rgba(46, 166, 125, 0.15);
   --amber-soft: rgba(242, 140, 82, 0.13);
   --rose-soft: rgba(217, 78, 115, 0.13);
+  --kicker-color: var(--amber);
+  --badge-jade-text: var(--jade-light);
 
   --shadow-lg: 0 28px 64px rgba(0, 0, 0, 0.55);
   --shadow-md: 0 12px 30px rgba(0, 0, 0, 0.35);
@@ -48,6 +50,9 @@
     --jade-soft: rgba(46, 166, 125, 0.13);
     --amber-soft: rgba(242, 140, 82, 0.14);
     --rose-soft: rgba(217, 78, 115, 0.11);
+    /* High-contrast light-mode text tokens (>= 4.5:1 WCAG AA on #f7f8fa & tinted surfaces) */
+    --kicker-color: #a84812;
+    --badge-jade-text: #155d49;
     --shadow-lg: 0 24px 56px rgba(22, 27, 34, 0.16);
     --shadow-md: 0 10px 24px rgba(22, 27, 34, 0.08);
   }
@@ -105,6 +110,7 @@ summary:focus-visible {
 
 img {
   max-width: 100%;
+  height: auto;
   display: block;
 }
 
@@ -154,9 +160,14 @@ code {
   letter-spacing: -0.01em;
 }
 
-.brand img {
+.site-header .brand img {
   width: 32px;
   height: 32px;
+}
+
+.site-footer .brand img {
+  width: 24px;
+  height: 24px;
 }
 
 .nav-links {
@@ -240,7 +251,7 @@ code {
   border-radius: 999px;
   font-size: 0.83rem;
   font-weight: 600;
-  color: var(--jade-light);
+  color: var(--badge-jade-text);
   background: var(--jade-soft);
   border: 1px solid color-mix(in srgb, var(--jade) 35%, transparent);
   margin-bottom: 20px;
@@ -430,7 +441,7 @@ section.section {
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--amber);
+  color: var(--kicker-color);
   margin-bottom: 8px;
 }
 
@@ -635,7 +646,7 @@ tr:last-child td {
 }
 
 .pill-ok {
-  color: var(--jade-light);
+  color: var(--badge-jade-text);
   background: var(--jade-soft);
 }
 
